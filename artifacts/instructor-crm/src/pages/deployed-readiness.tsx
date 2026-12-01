@@ -135,8 +135,15 @@ export function DeployedReadinessView() {
   // the readiness for the semester after it; the first one is open by default. "All" stays at the end.
   const [semPick, setSem] = useState<string | null>(null);
   const sem = semPick ?? (sems.length ? sems[0] : 'all');
-  const bySem = useMemo(() => (sem === 'all' ? apiRows : apiRows.filter((r) => r.semester_group === sem)), [apiRows, sem]);
-  const semNum = semNo(sem);
+  // Aurora batches (2026-12-01, per request: "inside the Aurora button, Batch 1 and Batch 2 -- Batch 1 shows who teaches its term 5, Batch 2
+  // who teaches its Semester 1"): Aurora runs on its own calendar, so its batches are picked here, not under the numbered semesters.
+  const [auroraBatch, setAuroraBatch] = useState<string | null>(null);
+  const auroraBatches = useMemo(() => [...new Set(apiRows.filter((r) => r.semester_group === 'Aurora').flatMap((r) => r.batches))].sort(), [apiRows]);
+  const activeAurora = sem === 'Aurora' ? (auroraBatch && auroraBatches.includes(auroraBatch) ? auroraBatch : auroraBatches[0] ?? null) : null;
+  const bySem = useMemo(() => (sem === 'all' ? apiRows : apiRows.filter((r) => r.semester_group === sem && (!activeAurora || r.batches.includes(activeAurora)))), [apiRows, sem, activeAurora]);
+  // Semester number for the Current / Next labels: the tab's number, or (Aurora) the picked batch's own semester / term.
+  const auroraNums = [...new Set(bySem.map((r) => r.current_sem))];
+  const semNum = sem === 'Aurora' ? (auroraNums.length === 1 ? auroraNums[0] : 99) : semNo(sem);
   // Campus filter (2026-11-28, per request): the campuses teaching this semester; picking one shows its instructors' readiness.
   const [campuses, setCampuses] = useState<string[]>([]);
   const campusOf = (r: Row) => (r.campuses.length ? r.campuses : ['(campus not known -- no lectures in 60 days)']);
@@ -223,19 +230,28 @@ export function DeployedReadinessView() {
           </button>;
         })}
       </div>
-      <div data-testid="deployed-readiness-campuses" className="mb-3 flex flex-wrap items-center gap-2 border-b border-border pb-3">
-        <span className="mr-1 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Campus</span>
-        <button type="button" data-testid="button-deployed-readiness-campus-all" onClick={() => setCampuses([])}
-          className={`rounded-lg px-3 py-1.5 text-[12px] font-bold transition-colors ${campuses.length === 0 ? 'bg-foreground text-background shadow-sm' : 'border border-border bg-card text-muted-foreground hover:text-foreground'}`}>
-          All campuses <span className="ml-1 tabular-nums opacity-70">{formatKpi(new Set(bySem.filter((r) => pass(r, 'campus')).map((r) => r.employee_id ?? r.full_name)).size)}</span>
-        </button>
-        {campusOptions().map((o) => <button key={o.key} type="button" data-testid={`button-deployed-readiness-campus-${o.key}`} onClick={() => setCampuses(campuses.length === 1 && campuses[0] === o.key ? [] : [o.key])}
-          title={`${o.count} instructors teaching ${sem === 'all' ? '' : `${sem} `}at ${o.key}`}
-          className={`rounded-lg px-3 py-1.5 text-[12px] font-bold transition-colors ${campuses.includes(o.key) ? 'bg-foreground text-background shadow-sm' : 'border border-border bg-card text-muted-foreground hover:text-foreground'}`}>
-          {o.label} <span className="ml-1 tabular-nums opacity-70">{formatKpi(o.count)}</span>
-        </button>)}
-      </div>
+      {sem === 'Aurora' && auroraBatches.length > 0 && <div data-testid="deployed-readiness-aurora-batches" className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="mr-1 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Aurora batch</span>
+        {auroraBatches.map((b) => {
+          const rowsB = apiRows.filter((r) => r.semester_group === 'Aurora' && r.batches.includes(b));
+          const n = new Set(rowsB.map((r) => r.employee_id ?? r.full_name)).size, terms = [...new Set(rowsB.map((r) => r.current_sem))].join(' / ');
+          return <button key={b} type="button" data-testid={`button-deployed-readiness-aurora-${b}`} onClick={() => setAuroraBatch(b)}
+            className={`rounded-lg px-3 py-1.5 text-[12px] font-bold transition-colors ${b === activeAurora ? 'bg-foreground text-background shadow-sm' : 'border border-border bg-card text-muted-foreground hover:text-foreground'}`}>
+            {b.replace(/^AURORA\s*/i, '').replace(/\s*-\s*/, ' ')} <span className="ml-1 font-normal opacity-70">Sem {terms} · {formatKpi(n)}</span>
+          </button>;
+        })}
+      </div>}
       <div className="mb-4 flex flex-wrap items-center gap-3">
+        {/* Campus dropdown (2026-12-01, per request: the campus buttons took too much space): the campuses teaching the picked semester, with
+            their number of instructors; one at a time. */}
+        <label className="inline-flex items-center gap-2">
+          <span className="font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Campus</span>
+          <select data-testid="select-deployed-readiness-campus" value={campuses[0] ?? ''} onChange={(e) => setCampuses(e.target.value ? [e.target.value] : [])}
+            className="max-w-[320px] rounded-lg border border-border bg-card px-3 py-1.5 text-[12px] font-bold text-foreground shadow-sm">
+            <option value="">All campuses ({formatKpi(new Set(bySem.filter((r) => pass(r, 'campus')).map((r) => r.employee_id ?? r.full_name)).size)})</option>
+            {campusOptions().map((o) => <option key={o.key} value={o.key}>{o.label} ({formatKpi(o.count)})</option>)}
+          </select>
+        </label>
         <span className="font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Readiness for</span>
         <div data-testid="deployed-readiness-which" className="inline-flex rounded-lg border border-border bg-card p-1 shadow-sm">
           {(['current', 'next'] as Which[]).map((w) => <button key={w} type="button" data-testid={`button-deployed-readiness-${w}`} onClick={() => setWhich(w)}

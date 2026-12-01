@@ -24,6 +24,16 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 | One-off read-only checks | `artifacts/api-server/src/lib/connectors/_tmp_*.ts` |
 
 
+
+
+## 2026-12-01 -- Deployed - Readiness: Aurora Batch 1 / Batch 2 inside the Aurora tab
+
+Per request: Aurora runs on its own calendar -- Batch 1 is in term 5, Batch 2 in Semester 1 -- so both stay under the Aurora button (not under the numbered semesters), with a second row "Aurora batch: Batch 1 (Sem 5 · n) | Batch 2 (Sem 1 · n)". Batch 1 shows the instructors teaching it, Batch 2 the ones teaching it; the Current / Next labels show that batch's own number (e.g. Current semester (Sem 1) / Next semester (Sem 2)). First batch open by default.
+- File: `artifacts/instructor-crm/src/pages/deployed-readiness.tsx`. After pull: typecheck + Publish.
+## 2026-12-01 -- Deployed - Readiness: campus dropdown instead of buttons
+
+Per request (the row of ~45 campus buttons took too much space): one dropdown "Campus" next to "Readiness for" -- All campuses, then every campus teaching the picked semester with its number of instructors. Picking one narrows the cards, table and CSV; it resets when the semester changes.
+- File: `artifacts/instructor-crm/src/pages/deployed-readiness.tsx`. After pull: typecheck + Publish.
 ## 2026-12-01 -- Security: third round of dependency pins (Replit scan)
 
 Replit's dependency scan / `pnpm audit` flagged 20 issues (1 critical, 4 high). Pinned to the first fixed release inside the same major version in `pnpm-workspace.yaml` (overrides, with the reasons): cross-spawn 7.1.0 (critical), body-parser 2.4.0, vite 7.3.7 (also the catalog), postcss-selector-parser 6.1.5; raised fast-uri 3.1.9, markdown-it 14.3.3, qs 6.16.1. Not fixed (needs a major upgrade): zod 3 -> 4 (high, memory on oversized input -- separate task), minimatch 10 -> 11 (dev only), uuid and esbuild (as before).
