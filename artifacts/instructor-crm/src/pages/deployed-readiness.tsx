@@ -27,6 +27,8 @@ type Row = {
   // semester_note (2026-11-28): how a campus's own semester was converted, e.g. Chevella (year-long semesters), or Aurora (terms, not converted).
   semester_note: string | null;
   current_sem: number; next_sem: number; subject: string; source: Source; evidence: string | null;
+  // semester_group (2026-11-28): the tab -- "Semester 3", or "Aurora" for Aurora's batches (Aurora's terms are not semesters).
+  semester_group: string;
   lectures_30d: number; lectures_60d: number; current: Block | null; next: Block | null; courses: Course[];
 };
 type T = { green: number; yellow: number };
@@ -127,12 +129,14 @@ export function DeployedReadinessView() {
   const apiRows = query.data?.rows ?? [];
   const days = query.data?.lecture_days ?? 30, fallback = query.data?.lecture_days_fallback ?? 60;
   const [which, setWhich] = useState<Which>('next');
-  const sems = useMemo(() => [...new Set(apiRows.map((r) => r.current_sem))].sort((a, b) => a - b), [apiRows]);
+  const semNo = (g: string) => Number(/^Semester (\d+)$/.exec(g)?.[1] ?? 99);
+  const sems = useMemo(() => [...new Set(apiRows.map((r) => r.semester_group))].sort((a, b) => semNo(a) - semNo(b) || a.localeCompare(b)), [apiRows]);
   // Semester tabs (2026-11-28, per request): one per semester running NOW in some campus (from the batches' current semester), each showing
   // the readiness for the semester after it; the first one is open by default. "All" stays at the end.
   const [semPick, setSem] = useState<string | null>(null);
-  const sem = semPick ?? (sems.length ? String(sems[0]) : 'all');
-  const bySem = useMemo(() => (sem === 'all' ? apiRows : apiRows.filter((r) => String(r.current_sem) === sem)), [apiRows, sem]);
+  const sem = semPick ?? (sems.length ? sems[0] : 'all');
+  const bySem = useMemo(() => (sem === 'all' ? apiRows : apiRows.filter((r) => r.semester_group === sem)), [apiRows, sem]);
+  const semNum = semNo(sem);
   // Campus filter (2026-11-28, per request): the campuses teaching this semester; picking one shows its instructors' readiness.
   const [campuses, setCampuses] = useState<string[]>([]);
   const campusOf = (r: Row) => (r.campuses.length ? r.campuses : ['(campus not known -- no lectures in 60 days)']);
@@ -152,10 +156,13 @@ export function DeployedReadinessView() {
     (skip === 'cat' || !cats.length || cats.includes(catOf(blockOf(r, which)))) &&
     (skip === 'role' || !roles.length || roles.includes(r.role)) &&
     (skip === 'campus' || !campuses.length || campusOf(r).some((c) => campuses.includes(c)));
+  // Campus buttons (2026-12-01, per request: "when I select Sem 1, show all the colleges teaching Sem 1 right now; pick one to see its
+  // instructors' readiness and the dashboard"): every campus teaching the picked semester, with its number of instructors (the other filters
+  // applied); one campus at a time, "All campuses" clears it. The cards, table and CSV follow it.
   const campusOptions = () => {
-    const counts = new Map<string, number>();
-    for (const r of bySem) if (pass(r, 'campus')) for (const c of campusOf(r)) counts.set(c, (counts.get(c) ?? 0) + 1);
-    return [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([key, count]) => ({ key, label: key, count }));
+    const people = new Map<string, Set<string>>();
+    for (const r of bySem) if (pass(r, 'campus')) for (const c of campusOf(r)) { const set = people.get(c) ?? new Set<string>(); set.add(r.employee_id ?? r.full_name); people.set(c, set); }
+    return [...people].sort((a, b) => a[0].localeCompare(b[0])).map(([key, set]) => ({ key, label: key, count: set.size }));
   };
   const optionsFor = (skip: string, value: (r: Row) => string) => {
     const counts = new Map<string, number>();
@@ -182,7 +189,7 @@ export function DeployedReadinessView() {
       ...(['next', 'current'] as Which[]).flatMap((w) => { const p = w === 'next' ? 'Next sem' : 'Current sem'; return [`${p} lectures`, `${p} lectures with demo + AI`, `${p} % done`, `${p} demo avg`, `${p} lectures with demo`, `${p} demo colour`, `${p} AI avg`, `${p} lectures with AI`, `${p} AI colour`, `${p} Top-N %`, `${p} Top-N exams`, `${p} Top-N colour`, `${p} category`]; })];
     const rows = searched.map((r) => [r.full_name, r.employee_id ?? '', r.role, r.role_days, r.capability_manager ?? '', r.campuses.join('; '), r.batches.join('; ') || r.cohort, r.semester_from, r.semester_end ?? '', r.semester_note ?? '', r.current_sem, r.next_sem, r.subject, SOURCE_LABEL[r.source], r.evidence ?? '', r.lectures_30d, r.lectures_60d,
       ...(['next', 'current'] as Which[]).flatMap((w) => { const b = blockOf(r, w); return b ? [b.lectures_total, b.both_lectures, b.lectures_total ? Math.round((b.both_lectures / b.lectures_total) * 100) : 0, b.demo_avg ?? '', b.demo_lectures, LABEL[b.demo_colour], b.ai_avg ?? '', b.ai_lectures, LABEL[b.ai_colour], b.topn_avg ?? '', b.topn_exams, LABEL[b.topn_colour], LABEL[b.overall]] : ['', '', '', '', '', '', '', '', '', '', '', '', 'Not scored']; })]);
-    downloadCsv(`deployed-readiness-${sem === 'all' ? 'all' : `sem-${sem}`}.csv`, toCsv(headers, rows));
+    downloadCsv(`deployed-readiness-${sem === 'all' ? 'all' : sem.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`, toCsv(headers, rows));
   };
 
   const card = (label: string, value: number, tone: string) => <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-sm">
@@ -207,21 +214,33 @@ export function DeployedReadinessView() {
           teaching it. Below, Current / Next semester picks whose readiness is shown (default Next). */}
       <div data-testid="deployed-readiness-semesters" className="mb-3 flex flex-wrap items-center gap-2 border-b border-border pb-3">
         <span className="mr-1 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Teaching now</span>
-        {[...sems.map(String), 'all'].map((x) => {
-          const count = new Set((x === 'all' ? apiRows : apiRows.filter((r) => String(r.current_sem) === x)).map((r) => r.employee_id ?? r.full_name)).size;
+        {[...sems, 'all'].map((x) => {
+          const count = new Set((x === 'all' ? apiRows : apiRows.filter((r) => r.semester_group === x)).map((r) => r.employee_id ?? r.full_name)).size;
           return <button key={x} type="button" data-testid={`button-deployed-readiness-sem-${x}`} onClick={() => { setSem(x); setCampuses([]); }}
-            title={x === 'all' ? 'Every semester' : `Instructors teaching Semester ${x} now`}
+            title={x === 'all' ? 'Every semester' : x === 'Aurora' ? "Aurora's instructors (Aurora runs four terms a year -- shown on their own)" : `Instructors teaching ${x} now`}
             className={`rounded-full px-4 py-2 text-[12px] font-bold transition-colors ${x === sem ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-secondary text-muted-foreground hover:text-foreground'}`}>
-            {x === 'all' ? 'All semesters' : `Semester ${x}`} <span className="ml-1 tabular-nums opacity-75">{formatKpi(count)}</span>
+            {x === 'all' ? 'All semesters' : x} <span className="ml-1 tabular-nums opacity-75">{formatKpi(count)}</span>
           </button>;
         })}
+      </div>
+      <div data-testid="deployed-readiness-campuses" className="mb-3 flex flex-wrap items-center gap-2 border-b border-border pb-3">
+        <span className="mr-1 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Campus</span>
+        <button type="button" data-testid="button-deployed-readiness-campus-all" onClick={() => setCampuses([])}
+          className={`rounded-lg px-3 py-1.5 text-[12px] font-bold transition-colors ${campuses.length === 0 ? 'bg-foreground text-background shadow-sm' : 'border border-border bg-card text-muted-foreground hover:text-foreground'}`}>
+          All campuses <span className="ml-1 tabular-nums opacity-70">{formatKpi(new Set(bySem.filter((r) => pass(r, 'campus')).map((r) => r.employee_id ?? r.full_name)).size)}</span>
+        </button>
+        {campusOptions().map((o) => <button key={o.key} type="button" data-testid={`button-deployed-readiness-campus-${o.key}`} onClick={() => setCampuses(campuses.length === 1 && campuses[0] === o.key ? [] : [o.key])}
+          title={`${o.count} instructors teaching ${sem === 'all' ? '' : `${sem} `}at ${o.key}`}
+          className={`rounded-lg px-3 py-1.5 text-[12px] font-bold transition-colors ${campuses.includes(o.key) ? 'bg-foreground text-background shadow-sm' : 'border border-border bg-card text-muted-foreground hover:text-foreground'}`}>
+          {o.label} <span className="ml-1 tabular-nums opacity-70">{formatKpi(o.count)}</span>
+        </button>)}
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <span className="font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Readiness for</span>
         <div data-testid="deployed-readiness-which" className="inline-flex rounded-lg border border-border bg-card p-1 shadow-sm">
           {(['current', 'next'] as Which[]).map((w) => <button key={w} type="button" data-testid={`button-deployed-readiness-${w}`} onClick={() => setWhich(w)}
             className={`rounded-md px-3.5 py-1.5 text-[12px] font-bold transition-colors ${which === w ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
-            {w === 'next' ? `Next semester${sem !== 'all' ? ` (Sem ${Number(sem) + 1})` : ''}` : `Current semester${sem !== 'all' ? ` (Sem ${sem})` : ''}`}
+            {w === 'next' ? `Next semester${semNum !== 99 ? ` (Sem ${semNum + 1})` : ''}` : `Current semester${semNum !== 99 ? ` (Sem ${semNum})` : ''}`}
           </button>)}
         </div>
       </div>
@@ -236,7 +255,6 @@ export function DeployedReadinessView() {
       </div>
 
       <div data-testid="deployed-readiness-filters" className="relative z-30 mb-5 flex flex-wrap items-center gap-4">
-        <MultiSelectFilter label="Campus" options={campusOptions()} selected={campuses} onChange={setCampuses} testId="select-deployed-readiness-campus" widthClass="max-w-[260px]" />
         <MultiSelectFilter label="Subject" options={optionsFor('subject', (r) => r.subject)} selected={subjects} onChange={setSubjects} testId="select-deployed-readiness-subject" />
         <MultiSelectFilter label="Subject from" options={optionsFor('source', (r) => SOURCE_LABEL[r.source])} selected={sources} onChange={setSources} testId="select-deployed-readiness-source" />
         <MultiSelectFilter label="Capability Manager" options={optionsFor('cm', (r) => r.capability_manager ?? NONE)} selected={managers} onChange={setManagers} testId="select-deployed-readiness-cm" />

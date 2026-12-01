@@ -23,6 +23,12 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 | Deployed - Readiness tab (subjects, semesters, rules) | `artifacts/api-server/src/lib/connectors/deployedReadiness.ts`; page: `artifacts/instructor-crm/src/pages/deployed-readiness.tsx` |
 | One-off read-only checks | `artifacts/api-server/src/lib/connectors/_tmp_*.ts` |
 
+## 2026-12-01 -- Deployed - Readiness: Aurora gets its own button
+
+Per request ("change the Sem 5 button to Aurora"): Aurora runs four terms a year, so its "Semester 5" is not a normal semester. Aurora's batches now sit under their own button **Aurora** (after the numbered semesters) instead of "Semester 5"; on that tab the Current / Next labels carry no semester number. Rows keep the note "Aurora term 5 (four terms a year -- not converted to a semester)".
+- Campus buttons (same day, per request: "when I select Sem 1, show all the colleges teaching Sem 1 right now and let me pick one"): the Campus dropdown is replaced by a row of buttons under the semester buttons -- All campuses, then every campus teaching that semester with its number of instructors. Picking one narrows the cards, the table and the CSV to that campus; clicking it again (or All campuses) clears it.
+- Files: `artifacts/api-server/src/lib/connectors/deployedReadiness.ts` (`semester_group`), `artifacts/instructor-crm/src/pages/deployed-readiness.tsx`. After pull: typecheck + Publish.
+
 ## 2026-11-28 -- Deployed - Readiness: NIAT Chevella's year-long semesters converted
 
 Per request: NIAT Chevella counts a whole YEAR as one semester (= two normal semesters). Chevella semester N now counts as normal semester 2N - 1 in the first half of its dates and 2N in the second half. Checked on its subjects: Chevella "Semester 2" (Aug 2026 - Jul 2027) teaches DAA, Back End Development, AI for Finance, Probability and Statistics, Logical Reasoning and Applied Communicative Skills -- the common Semester 3 courses -- so today its instructors are under Semester 3, readiness for Semester 4 (switching to Semester 4 -> 5 at the middle of the year). Aurora (four terms a year) is not converted yet; its rows say so. The Campus column shows the note in amber; the CSV has a "Semester note" column.
