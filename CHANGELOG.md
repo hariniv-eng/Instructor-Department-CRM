@@ -23,6 +23,11 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 | Deployed - Readiness tab (subjects, semesters, rules) | `artifacts/api-server/src/lib/connectors/deployedReadiness.ts`; page: `artifacts/instructor-crm/src/pages/deployed-readiness.tsx` |
 | One-off read-only checks | `artifacts/api-server/src/lib/connectors/_tmp_*.ts` |
 
+
+## 2026-12-01 -- Security: third round of dependency pins (Replit scan)
+
+Replit's dependency scan / `pnpm audit` flagged 20 issues (1 critical, 4 high). Pinned to the first fixed release inside the same major version in `pnpm-workspace.yaml` (overrides, with the reasons): cross-spawn 7.1.0 (critical), body-parser 2.4.0, vite 7.3.7 (also the catalog), postcss-selector-parser 6.1.5; raised fast-uri 3.1.9, markdown-it 14.3.3, qs 6.16.1. Not fixed (needs a major upgrade): zod 3 -> 4 (high, memory on oversized input -- separate task), minimatch 10 -> 11 (dev only), uuid and esbuild (as before).
+- After pull: `pnpm install` (updates pnpm-lock.yaml), then typecheck, commit the lockfile, Publish. If install refuses a version as "too new" (minimumReleaseAge, 1 day), wait a day.
 ## 2026-12-01 -- Deployed - Readiness: Aurora gets its own button
 
 Per request ("change the Sem 5 button to Aurora"): Aurora runs four terms a year, so its "Semester 5" is not a normal semester. Aurora's batches now sit under their own button **Aurora** (after the numbered semesters) instead of "Semester 5"; on that tab the Current / Next labels carry no semester number. Rows keep the note "Aurora term 5 (four terms a year -- not converted to a semester)".
