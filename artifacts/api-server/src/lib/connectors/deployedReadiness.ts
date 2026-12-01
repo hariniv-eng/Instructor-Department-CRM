@@ -45,7 +45,7 @@ export type DeployedReadinessRow = {
   // cohort: label of the batches (or the NIAT cohort when they had no lectures); campuses / batches they teach in this semester; semester_from:
   // "batch schedule" = the batches' current semester in the prod sequence, "cohort" = the NIAT 2026 / 2025 / 2024 shortcut (no lectures).
   cohort: string; campuses: string[]; batches: string[]; semester_from: "batch schedule" | "cohort"; semester_end: string | null; semester_note: string | null;
-  current_sem: number; next_sem: number;
+  current_sem: number; next_sem: number; semester_group: string; // "Semester 3", or "Aurora" for Aurora's batches (its own tab)
   subject: string; source: "teaching" | "teaching (60 days)" | "mapped subject" | "other subject" | "none"; evidence: string | null;
   lectures_30d: number; lectures_60d: number;
   current: ReadinessBlock | null; next: ReadinessBlock | null; courses: Readiness["courses"];
@@ -60,7 +60,9 @@ export type DeployedReadinessRow = {
 // Statistics, Logical Reasoning, Applied Communicative Skills -- the common Semester 3 courses -- so today it is Semester 3, next Semester 4.
 // Aurora (four terms a year) is kept as it is for now -- its term numbers are NOT converted (note says so).
 const CHEVELLA = /chevella/i, AURORA = /aurora/i;
-type BatchSem = { sem: number; campus: string; end: string | null; note: string | null };
+// group (2026-11-28, per request: "for Aurora, instead of Semester 5, name it Aurora"): "Aurora" for Aurora's batches -- their own tab --
+// "" for everyone else (grouped by semester number).
+type BatchSem = { sem: number; campus: string; end: string | null; note: string | null; group: string };
 async function fetchBatchSemesters(bq: BigQuery, P: string, DS: string): Promise<Map<string, BatchSem>> {
   const [rows] = await runWithHardTimeout(() => bq.query({ query: `SELECT batch_name AS b, ANY_VALUE(institute_name) AS i, semester_title AS s,
       MAX(SAFE_CAST(CAST(is_current_semester AS STRING) AS INT64)) AS cur, CAST(MIN(semester_start_date) AS STRING) AS st, CAST(MAX(semester_end_date) AS STRING) AS en
@@ -75,7 +77,7 @@ async function fetchBatchSemesters(bq: BigQuery, P: string, DS: string): Promise
     if (!rank) continue;
     const k = plain(r.b).trim().toLowerCase();
     const prev = best.get(k);
-    if (!prev || rank > prev.rank || (rank === prev.rank && st > prev.st)) best.set(k, { rank, st, v: { sem, campus: plain(r.i), end: en || null, note: null } });
+    if (!prev || rank > prev.rank || (rank === prev.rank && st > prev.st)) best.set(k, { rank, st, v: { sem, campus: plain(r.i), end: en || null, note: null, group: "" } });
   }
   for (const [k, x] of best) {
     const v = x.v, label = `${k} ${v.campus}`;
@@ -84,7 +86,7 @@ async function fetchBatchSemesters(bq: BigQuery, P: string, DS: string): Promise
       const first = today <= mid;
       x.v = { ...v, sem: first ? 2 * v.sem - 1 : 2 * v.sem, end: first ? mid : v.end, note: `Chevella Semester ${v.sem} (a full year) = Semester ${first ? 2 * v.sem - 1 : 2 * v.sem} (${first ? "first" : "second"} half)` };
     } else if (AURORA.test(label)) {
-      x.v = { ...v, note: `Aurora term ${v.sem} (four terms a year -- not converted yet)` };
+      x.v = { ...v, group: "Aurora", note: `Aurora term ${v.sem} (four terms a year -- not converted to a semester)` };
     }
   }
   return new Map([...best].map(([k, x]) => [k, x.v]));
@@ -122,7 +124,7 @@ async function fetchSemesterLectures(force: boolean): Promise<Lectures> {
     // Batch not in the prod sequence: fall back to its NIAT cohort (NIAT 2026 = Sem 1, 2025 = Sem 3, 2024 = Sem 5).
     const sem = bs?.sem ?? DEPLOYED_COHORT_SEMESTERS[cohortForBatch(batch) ?? ""]?.[0];
     if (!sem) continue;
-    const k = `${plain(r.u)}|${sem}`;
+    const k = `${plain(r.u)}|${sem}|${bs?.group ?? ""}`;
     if (Number(plain(r.n)) > 0) add(by30, k, s, Number(plain(r.n)));
     add(by60, k, s, Number(plain(r.n60)));
     const w = where.get(k) ?? { campuses: new Set<string>(), batches: new Set<string>(), end: null, fromCohort: false, notes: new Set<string>() };
@@ -149,8 +151,8 @@ export async function buildDeployedReadiness(people: InstructorRow[], force = fa
   const idx = lectureNameIndex();
   const w = { joining: null, deployed: null }; // every demo counts (no in-training window for deployed instructors)
   // Semesters each instructor teaches now: from the batches of their lectures (last 60 days).
-  const semsByUid = new Map<string, Set<number>>();
-  for (const k of lec.by60.keys()) { const [u, sem] = k.split("|"); const set = semsByUid.get(u) ?? new Set<number>(); set.add(Number(sem)); semsByUid.set(u, set); }
+  const semsByUid = new Map<string, Set<string>>(); // "sem|group"
+  for (const k of lec.by60.keys()) { const [u, sem, group] = k.split("|"); const set = semsByUid.get(u) ?? new Set<string>(); set.add(`${sem}|${group}`); semsByUid.set(u, set); }
   const rows: DeployedReadinessRow[] = [];
   for (const p of people) {
     if (!p.teachosUserId) continue;
@@ -163,12 +165,12 @@ export async function buildDeployedReadiness(people: InstructorRow[], force = fa
     const role = x.l > 0 ? "Instructor" : x.o > 0 ? "Mentor" : "No sessions";
     const plainCells = topinCellsFor(topin.byUid.get(uid), false) ?? {};
     // No lectures in 60 days: the NIAT cohort shortcut, so they are still listed (campus unknown).
-    const fromLectures = [...(semsByUid.get(uid) ?? [])].sort((a, b) => a - b);
-    const sems: { cur: number; cohortLabel: string | null }[] = fromLectures.length ? fromLectures.map((cur) => ({ cur, cohortLabel: null }))
-      : (contrib.get(uid)?.niatCohorts ?? []).flatMap((c) => (DEPLOYED_COHORT_SEMESTERS[c] ? [{ cur: DEPLOYED_COHORT_SEMESTERS[c][0], cohortLabel: c }] : []));
-    for (const { cur, cohortLabel } of sems) {
+    const fromLectures = [...(semsByUid.get(uid) ?? [])].map((x) => { const [sem, group] = x.split("|"); return { cur: Number(sem), group }; }).sort((a, b) => a.cur - b.cur || a.group.localeCompare(b.group));
+    const sems: { cur: number; group: string; cohortLabel: string | null }[] = fromLectures.length ? fromLectures.map(({ cur, group }) => ({ cur, group, cohortLabel: null }))
+      : (contrib.get(uid)?.niatCohorts ?? []).flatMap((c) => (DEPLOYED_COHORT_SEMESTERS[c] ? [{ cur: DEPLOYED_COHORT_SEMESTERS[c][0], group: "", cohortLabel: c }] : []));
+    for (const { cur, group, cohortLabel } of sems) {
       const next = cur + 1;
-      const key = `${uid}|${cur}`;
+      const key = `${uid}|${cur}|${group}`;
       const t30 = lec.by30.get(key) ?? new Map<string, number>(), t60 = lec.by60.get(key) ?? new Map<string, number>();
       const where = lec.where.get(key);
       const batches = [...(where?.batches ?? [])].sort(), campuses = [...(where?.campuses ?? [])].sort();
@@ -193,7 +195,7 @@ export async function buildDeployedReadiness(people: InstructorRow[], force = fa
           cohort: cohortLabel ?? (batches.length ? batches.join(", ") : `Semester ${cur}`), campuses: cohortLabel ? [] : campuses, batches,
           semester_from: cohortLabel || where?.fromCohort ? "cohort" : "batch schedule", semester_end: where?.end ?? null,
           semester_note: where?.notes.size ? [...where.notes].join("; ") : null,
-          current_sem: cur, next_sem: next,
+          current_sem: cur, next_sem: next, semester_group: group || `Semester ${cur}`,
           subject: s, source, evidence, lectures_30d: t30.get(s) ?? 0, lectures_60d: t60.get(s) ?? 0,
           current: rd.semesters[String(cur)] ?? null, next: rd.semesters[String(next)] ?? null,
           courses: rd.courses.filter((c) => c.semester === cur || c.semester === next),
