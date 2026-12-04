@@ -266,6 +266,10 @@ const toApiInstructorSummary = (row: InstructorRow, contributionByTeachosId: Map
   // blank, regardless of what's sitting in the column from before.
   // 2026-10-13: a person with no current Darwin record falls back to the date archived while they were in Darwin.
   date_of_joining: row.inDarwin ? row.dateOfJoining : (archived?.dateOfJoining ?? null),
+  // University joining date (2026-12-04, per request): payroll-converted instructors are getting Darwin access again under university
+  // employee IDs (UNI...); their Darwin "Date Of Joining" is the day they joined the UNIVERSITY payroll, not NxtWave. Shown in its own
+  // column for those rows; blank for everyone else. No merge with the old NW records yet.
+  university_joining_date: /^UNI/i.test(row.employeeId ?? "") ? row.dateOfJoining : null,
   // Darwin's own "Org Email Id" field -- added to the Instructors tab table
   // (2026-09-15, per request). Same gating as date_of_joining above: a
   // TeachOS-only row (no current Darwin access, or a stale value left over

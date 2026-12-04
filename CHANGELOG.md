@@ -26,6 +26,11 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+
+## 2026-12-04 -- Instructors tab: University joining date column
+
+Per request: payroll-converted instructors are getting Darwin access again under university-payroll employee IDs (UNI0000001 ... UNI0000043 so far); their Darwin date of joining is the day they joined the UNIVERSITY payroll (e.g. Annan Sadr: NxtWave 07-Apr-2025, university 01-Oct-2025). New column "University joining date" after "Date of joining" (also in the CSV), filled for UNI employee IDs from their Darwin date of joining, blank for everyone else. Nothing else changes -- no merge with the old NW records yet (mapping sheet: Claude outputs/UNI_to_NW_mapping.xlsx).
+- Files: `artifacts/api-server/src/routes/reports.ts` (`toApiInstructorSummary`: `university_joining_date`), `artifacts/instructor-crm/src/pages/instructors.tsx`. After pull: typecheck + Publish.
 ## 2026-12-01 -- Deployed - Readiness: Aurora Batch 1 / Batch 2 inside the Aurora tab
 
 Per request: Aurora runs on its own calendar -- Batch 1 is in term 5, Batch 2 in Semester 1 -- so both stay under the Aurora button (not under the numbered semesters), with a second row "Aurora batch: Batch 1 (Sem 5 · n) | Batch 2 (Sem 1 · n)". Batch 1 shows the instructors teaching it, Batch 2 the ones teaching it; the Current / Next labels show that batch's own number (e.g. Current semester (Sem 1) / Next semester (Sem 2)). First batch open by default.
