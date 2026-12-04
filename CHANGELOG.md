@@ -33,6 +33,7 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 - TeachOS sync reads an old NW ID as the person's UNI ID, so TeachOS rows land on the one merged record -- `artifacts/api-server/src/lib/reconcile.ts`.
 - Instructors tab / profile: "Date of joining" = NxtWave joining date for merged people; "University joining date" = Darwin date of the UNI record -- `artifacts/api-server/src/routes/reports.ts`.
 - Merge script (dry run by default, `--apply` merges only rows marked `yes`): `artifacts/api-server/src/lib/connectors/_tmp_merge_uni_nw.ts`, pairs in `_tmp_uni_nw_pairs.csv` (IDs only). The payroll-move exit stays under the NW ID and is never counted.
+- NxtWave joining date is also read from Darwin's raw rows under the old NW ID (exit record, full roster, active list); the dry run prints where each date came from.
 - After pulling: `pnpm --filter @workspace/db run push`, typecheck, Publish, then run the dry run.
 
 ## 2026-12-04 -- Instructors tab: University joining date column
