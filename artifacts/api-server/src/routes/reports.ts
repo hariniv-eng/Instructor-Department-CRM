@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, instructorsTable, instructorArchiveTable, darwinboxActiveTable, darwinboxFullRosterTable, darwinboxExitsTable, instructorTrainingStatusTable, instructorTaughtCourseTable, instructorDemoCourseTable, exitCardSnapshotTable, instructorContributionTable, instructorContributionDailyTable, instructorManualJoiningTable, instructorEvaluationDailyTable, instructorTimeSpentDailyTable } from "@workspace/db";
+import { db, employeeIdAliasesTable, instructorsTable, instructorArchiveTable, darwinboxActiveTable, darwinboxFullRosterTable, darwinboxExitsTable, instructorTrainingStatusTable, instructorTaughtCourseTable, instructorDemoCourseTable, exitCardSnapshotTable, instructorContributionTable, instructorContributionDailyTable, instructorManualJoiningTable, instructorEvaluationDailyTable, instructorTimeSpentDailyTable } from "@workspace/db";
 import { and, desc, eq, gte, lt, lte } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { cell, parseLooseDate, toISODate } from "../lib/reconcile";
@@ -181,7 +181,19 @@ const toApiPerson = (row: InstructorRow) => ({
 // we can reflect the data"). Used ONLY as a fallback for a person with no current Darwin record: a live Darwin value always wins.
 type ArchiveFallback = Pick<ArchiveRow, "employeeId" | "teachosUserId" | "dateOfJoining" | "orgEmail" | "workspace" | "gender" | "exitGender" | "manualGender" | "designation" | "exitDesignation" | "deptArea" | "manualDeptArea" | "directManager" | "niatCohorts">;
 
-const toApiInstructorSummary = (row: InstructorRow, contributionByTeachosId: Map<string, string[]>, archived?: ArchiveFallback) => ({
+// NxtWave joining dates of merged payroll-converted instructors (2026-12-04, employee_id_aliases), keyed by their new university ID.
+// Read defensively: before the database push the table does not exist, and the pages must still load.
+async function loadNxtwaveJoiningByEmployeeId(): Promise<Map<string, string>> {
+  try {
+    const rows = await db.select({ employeeId: employeeIdAliasesTable.employeeId, d: employeeIdAliasesTable.nxtwaveJoiningDate }).from(employeeIdAliasesTable);
+    return new Map(rows.filter((a) => a.d).map((a) => [a.employeeId, a.d!]));
+  } catch (err) {
+    console.warn("[joining] employee_id_aliases is not readable yet (run the database push):", (err as Error).message);
+    return new Map();
+  }
+}
+
+const toApiInstructorSummary = (row: InstructorRow, contributionByTeachosId: Map<string, string[]>, archived?: ArchiveFallback, nxtwaveJoining?: string | null) => ({
   id: row.id,
   full_name: row.fullName,
   employee_id: row.employeeId,
@@ -265,11 +277,13 @@ const toApiInstructorSummary = (row: InstructorRow, contributionByTeachosId: Map
   // stale date. Per request (2026-09-09): no Darwin access right now ->
   // blank, regardless of what's sitting in the column from before.
   // 2026-10-13: a person with no current Darwin record falls back to the date archived while they were in Darwin.
-  date_of_joining: row.inDarwin ? row.dateOfJoining : (archived?.dateOfJoining ?? null),
+  // 2026-12-04: a merged payroll-converted instructor (old NW record now carrying the UNI ID) shows the date they joined NxtWave here.
+  date_of_joining: nxtwaveJoining ?? (row.inDarwin ? row.dateOfJoining : (archived?.dateOfJoining ?? null)),
   // University joining date (2026-12-04, per request): payroll-converted instructors are getting Darwin access again under university
   // employee IDs (UNI...); their Darwin "Date Of Joining" is the day they joined the UNIVERSITY payroll, not NxtWave. Shown in its own
   // column for those rows; blank for everyone else. No merge with the old NW records yet.
-  university_joining_date: /^UNI/i.test(row.employeeId ?? "") ? row.dateOfJoining : null,
+  // 2026-12-04: also for merged records -- the Darwin date of the UNI record is the university joining date.
+  university_joining_date: /^UNI/i.test(row.employeeId ?? "") ? (row.inDarwin ? row.dateOfJoining : (archived?.dateOfJoining ?? row.dateOfJoining)) : null,
   // Darwin's own "Org Email Id" field -- added to the Instructors tab table
   // (2026-09-15, per request). Same gating as date_of_joining above: a
   // TeachOS-only row (no current Darwin access, or a stale value left over
@@ -640,8 +654,9 @@ router.get("/reports/instructors", async (_req, res) => {
   const archiveByEmployeeId = new Map(archiveRows.filter((a) => a.employeeId).map((a) => [a.employeeId!, a]));
   const archiveByTeachosId = new Map(archiveRows.filter((a) => a.teachosUserId).map((a) => [a.teachosUserId!, a]));
   const workloadByTeachosId = await loadWorkloadByTeachosId();
+  const nxtwaveJoiningByEmployeeId = await loadNxtwaveJoiningByEmployeeId();
   const summarize = (row: InstructorRow) => ({
-    ...toApiInstructorSummary(row, contributionByTeachosId, (row.employeeId ? archiveByEmployeeId.get(row.employeeId) : undefined) ?? (row.teachosUserId ? archiveByTeachosId.get(row.teachosUserId) : undefined)),
+    ...toApiInstructorSummary(row, contributionByTeachosId, (row.employeeId ? archiveByEmployeeId.get(row.employeeId) : undefined) ?? (row.teachosUserId ? archiveByTeachosId.get(row.teachosUserId) : undefined), row.employeeId ? nxtwaveJoiningByEmployeeId.get(row.employeeId) : undefined),
     // All-time Workload, same figure as the Contribution tab with no date filter (2026-10-16) -- see loadWorkloadByTeachosId above.
     workload: row.teachosUserId ? (workloadByTeachosId.get(row.teachosUserId) ?? null) : null,
   });
@@ -1448,9 +1463,13 @@ async function loadJoiningLookups() {
   } catch (err) {
     console.warn("[joining] instructor_manual_joining is not readable yet (run the database push):", (err as Error).message);
   }
-  return { archiveByEmployeeId, manualByEmployeeId, exitByEmployeeId };
+  const nxtwaveByEmployeeId = await loadNxtwaveJoiningByEmployeeId();
+  return { archiveByEmployeeId, manualByEmployeeId, exitByEmployeeId, nxtwaveByEmployeeId };
 }
 function resolveJoining(p: typeof instructorsTable.$inferSelect, lookups: Awaited<ReturnType<typeof loadJoiningLookups>>): { date: string | null; source: JoiningSource | null } {
+  // Merged payroll-converted instructor (2026-12-04): the NxtWave joining date wins over the university Darwin date.
+  const nxtwave = p.employeeId ? lookups.nxtwaveByEmployeeId.get(p.employeeId) : undefined;
+  if (nxtwave) return { date: nxtwave, source: "archive" };
   if (p.inDarwin && p.dateOfJoining) return { date: p.dateOfJoining, source: "darwin" };
   const fromExit = p.employeeId ? lookups.exitByEmployeeId.get(p.employeeId) : undefined;
   if (fromExit) return { date: fromExit, source: "exit" };
@@ -2274,8 +2293,9 @@ router.get("/reports/instructor-profile/:id", async (req, res): Promise<void> =>
   }
   const round1 = (v: number) => Math.round(v * 10) / 10;
   const round2 = (v: number) => Math.round(v * 100) / 100;
-  const summary = toApiInstructorSummary(p, new Map(), undefined);
-  const joining = resolveJoining(p, await loadJoiningLookups());
+  const joiningLookupsOne = await loadJoiningLookups();
+  const summary = toApiInstructorSummary(p, new Map(), undefined, p.employeeId ? joiningLookupsOne.nxtwaveByEmployeeId.get(p.employeeId) : undefined);
+  const joining = resolveJoining(p, joiningLookupsOne);
   const tid = p.teachosUserId;
 
   const [contribution] = tid ? await db.select().from(instructorContributionTable).where(eq(instructorContributionTable.instructorUserId, tid)) : [];

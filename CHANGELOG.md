@@ -27,6 +27,14 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-04 -- Payroll-converted instructors: combine the old NW record with the new UNI record
+
+- New table `employee_id_aliases` (UNI ID, old NW ID, NxtWave joining date) -- `lib/db/src/schema/index.ts`.
+- TeachOS sync reads an old NW ID as the person's UNI ID, so TeachOS rows land on the one merged record -- `artifacts/api-server/src/lib/reconcile.ts`.
+- Instructors tab / profile: "Date of joining" = NxtWave joining date for merged people; "University joining date" = Darwin date of the UNI record -- `artifacts/api-server/src/routes/reports.ts`.
+- Merge script (dry run by default, `--apply` merges only rows marked `yes`): `artifacts/api-server/src/lib/connectors/_tmp_merge_uni_nw.ts`, pairs in `_tmp_uni_nw_pairs.csv` (IDs only). The payroll-move exit stays under the NW ID and is never counted.
+- After pulling: `pnpm --filter @workspace/db run push`, typecheck, Publish, then run the dry run.
+
 ## 2026-12-04 -- Instructors tab: University joining date column
 
 Per request: payroll-converted instructors are getting Darwin access again under university-payroll employee IDs (UNI0000001 ... UNI0000043 so far); their Darwin date of joining is the day they joined the UNIVERSITY payroll (e.g. Annan Sadr: NxtWave 07-Apr-2025, university 01-Oct-2025). New column "University joining date" after "Date of joining" (also in the CSV), filled for UNI employee IDs from their Darwin date of joining, blank for everyone else. Nothing else changes -- no merge with the old NW records yet (mapping sheet: Claude outputs/UNI_to_NW_mapping.xlsx).
