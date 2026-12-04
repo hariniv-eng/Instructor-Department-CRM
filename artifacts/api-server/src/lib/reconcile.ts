@@ -5,7 +5,7 @@
 // behavior stays identical regardless of where the rows came from.
 
 import { and, eq } from "drizzle-orm";
-import { instructorsTable, darwinboxExitsTable, teachosIdReferenceTable, uploadsTable, darwinboxFullRosterTable, darwinboxActiveTable } from "@workspace/db";
+import { instructorsTable, darwinboxExitsTable, teachosIdReferenceTable, uploadsTable, darwinboxFullRosterTable, darwinboxActiveTable, employeeIdAliasesTable } from "@workspace/db";
 import { sdb as db, inSavepoint } from "./syncContext";
 import { NEEDS_REVIEW_TEACHOS_ONLY, TEACHOS_ONLY_UNREVIEWED } from "../data/classificationOverrides";
 import { hasConfirmedInstructorDesignation, EXCLUDED_EMPLOYEES, type ExcludedOverride, OTHER_DEPARTMENT_EMPLOYEES, type OtherDepartmentOverride } from "../data/classificationOverrides";
@@ -554,6 +554,10 @@ export async function reconcileTeachos(rows: SheetRow[]) {
       .filter((row) => row.instructorUserId)
       .map((row) => [row.instructorUserId as string, row.employeeId]),
   );
+  // Old -> new employee IDs (2026-12-04, employee_id_aliases): a TeachOS row that still carries a payroll-converted instructor's old NW ID
+  // is read as their new university ID (UNI...), so it lands on the one merged person and never writes the old ID back over the new one.
+  const aliasNew = new Map((await db.select().from(employeeIdAliasesTable)).map((a) => [a.previousEmployeeId.toUpperCase(), a.employeeId]));
+  const currentId = (id: string | undefined | null) => (id ? aliasNew.get(id.trim().toUpperCase()) ?? id : id ?? undefined);
   for (const item of rows) {
     const fullName = cell(item, "instructor_name", "Instructor Name");
     if (!fullName) continue;
@@ -580,8 +584,8 @@ export async function reconcileTeachos(rows: SheetRow[]) {
     // employee-ID column at all) — over the separately-persisted bridge
     // table, which exists as a fallback for any source that doesn't carry
     // employee_id inline.
-    const rowEmployeeId = cell(item, "Employee Id", "employee_id");
-    const bridgedEmployeeId = teachosUserId ? bridgeByTeachosId.get(teachosUserId) : undefined;
+    const rowEmployeeId = currentId(cell(item, "Employee Id", "employee_id"));
+    const bridgedEmployeeId = currentId(teachosUserId ? bridgeByTeachosId.get(teachosUserId) : undefined);
     // TeachOS account first (2026-11-09), then employee ID -- never the name.
     const match = (teachosUserId ? people.find((p) => p.teachosUserId === teachosUserId) : undefined) ?? findMatch(people, fullName, rowEmployeeId ?? bridgedEmployeeId);
     const institute = cell(item, "institute_name", "Institute Name");

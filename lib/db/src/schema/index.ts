@@ -776,6 +776,19 @@ export const instructorManualJoiningTable = pgTable("instructor_manual_joining",
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Employee ID aliases (2026-12-04, per request): payroll-converted instructors got Darwin access again under university-payroll employee IDs
+// (UNI...). Their old NxtWave record (NW..., TeachOS account, sessions, archive) is merged into ONE person carrying the UNI ID; this table
+// remembers the old NW ID so TeachOS rows that still say NW... are read as the UNI person (lib/reconcile.ts), and keeps the NxtWave date of
+// joining (Darwin's date for a UNI ID is the UNIVERSITY joining date). Filled only by _tmp_merge_uni_nw.ts after a person confirms each pair.
+export const employeeIdAliasesTable = pgTable("employee_id_aliases", {
+  id: serial("id").primaryKey(),
+  employeeId: text("employee_id").notNull().unique(), // the current ID, e.g. UNI0000013
+  previousEmployeeId: text("previous_employee_id").notNull().unique(), // the old ID, e.g. NW0004155
+  nxtwaveJoiningDate: date("nxtwave_joining_date"), // e.g. 2025-04-07 (from the old record / its Darwin exit record)
+  mergedAt: timestamp("merged_at", { withTimezone: true }).notNull().defaultNow(),
+  note: text("note"),
+});
+
 export const insertAppUserSchema = createInsertSchema(appUsersTable).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertAppSessionSchema = createInsertSchema(appSessionsTable).omit({ id: true, createdAt: true });
 export type AppUser = typeof appUsersTable.$inferSelect;
