@@ -13,8 +13,9 @@
 // Needs the database push first (pnpm --filter @workspace/db run push) for the employee_id_aliases table.
 import fs from "node:fs";
 import path from "node:path";
-import { eq } from "drizzle-orm";
-import { db, instructorsTable, instructorArchiveTable, instructorMovementsTable, instructorManualJoiningTable, employeeIdAliasesTable } from "@workspace/db";
+import { eq, inArray } from "drizzle-orm";
+import { toISODate } from "../reconcile";
+import { db, instructorsTable, instructorArchiveTable, instructorMovementsTable, instructorManualJoiningTable, employeeIdAliasesTable, darwinboxExitsTable, darwinboxFullRosterTable, darwinboxActiveTable } from "@workspace/db";
 
 const APPLY = process.argv.includes("--apply");
 const PAIRS_FILE = path.resolve("src/lib/connectors/_tmp_uni_nw_pairs.csv"); // run from artifacts/api-server
@@ -34,6 +35,28 @@ async function main() {
   const manual = await db.select().from(instructorManualJoiningTable);
   const manualByEmp = new Map(manual.map((m) => [m.employeeId.toUpperCase(), m]));
 
+  // NxtWave joining date from Darwin's own raw rows under the OLD NW ID (exit record first, then the full roster / active lists) --
+  // the same "Date Of Joining" reading the Instructors tab uses. Newest row wins.
+  const JOINING = new Set(["dateofjoining", "doj", "joiningdate", "dateofjoin", "dateofjoiningdoj"]);
+  const today = new Date().toISOString().slice(0, 10);
+  const dojOf = (raw: Record<string, unknown>) => {
+    for (const [k, v] of Object.entries(raw)) {
+      if (v === null || v === undefined || !JOINING.has(k.toLowerCase().replace(/[^a-z]/g, ""))) continue;
+      const iso = toISODate(String(v).trim());
+      if (iso && iso >= "1990-01-01" && iso <= today) return iso;
+    }
+    return null;
+  };
+  const nwIds = pairs.map((x) => x.nw).filter(Boolean);
+  const rawDoj = new Map<string, { date: string; from: string }>();
+  for (const [label, t] of [["exit record", darwinboxExitsTable], ["Darwin full roster", darwinboxFullRosterTable], ["Darwin active list", darwinboxActiveTable]] as const) {
+    if (!nwIds.length) break;
+    const rows = await db.select({ id: t.id, employeeId: t.employeeId, rawData: t.rawData }).from(t).where(inArray(t.employeeId, nwIds));
+    for (const x of rows.sort((a, b) => b.id - a.id)) {
+      const k = (x.employeeId ?? "").toUpperCase(), d = dojOf(x.rawData);
+      if (d && !rawDoj.has(k)) rawDoj.set(k, { date: d, from: label });
+    }
+  }
   console.log(APPLY ? "REAL RUN -- merging confirmed pairs" : "DRY RUN -- nothing is changed (add --apply for the real run)");
   const tally = { merged: 0, wouldMerge: 0, notConfirmed: 0, noNw: 0, skipped: 0, already: 0 };
   for (const { uni, nw, ok } of pairs) {
@@ -43,11 +66,13 @@ async function main() {
     const problem = !u ? "no FCC record with this UNI ID" : !n ? `no FCC record with ${nw}` : u.id === n.id ? "same record" : u.teachosUserId ? "the UNI record already has a TeachOS account -- check by hand" : null;
     if (problem) { tally.skipped++; console.log(`${uni} <- ${nw}: SKIPPED (${problem})`); continue; }
     const nwArchive = archByEmp.get(nw);
-    const nxtwaveJoining = n!.dateOfJoining ?? nwArchive?.dateOfJoining ?? manualByEmp.get(nw)?.dateOfJoining ?? null;
+    const found = n!.dateOfJoining ? { date: n!.dateOfJoining, from: "old FCC record" } : nwArchive?.dateOfJoining ? { date: nwArchive.dateOfJoining, from: "archive" }
+      : rawDoj.get(nw) ?? (manualByEmp.get(nw) ? { date: manualByEmp.get(nw)!.dateOfJoining, from: "manual entry" } : null);
+    const nxtwaveJoining = found?.date ?? null;
     const patch: Record<string, unknown> = { employeeId: uni };
     for (const f of DARWIN_FIELDS) patch[f] = u![f];
     const changed = DARWIN_FIELDS.filter((f) => String(n![f] ?? "") !== String(u![f] ?? ""));
-    console.log(`${uni} <- ${nw}  [record #${n!.id} kept, #${u!.id} removed]  NxtWave joining ${nxtwaveJoining ?? "(none found)"}, university joining ${u!.dateOfJoining ?? "-"}; ` +
+    console.log(`${uni} <- ${nw}  [record #${n!.id} kept, #${u!.id} removed]  NxtWave joining ${found ? `${found.date} (${found.from})` : "(none found)"}, university joining ${u!.dateOfJoining ?? "-"}; ` +
       `TeachOS ${n!.teachosUserId ? "linked" : "none"}; Darwin fields updated: ${changed.join(", ") || "none"}${ok ? "" : "  (NOT CONFIRMED -- not merged)"}`);
     if (!ok) { tally.notConfirmed++; continue; }
     if (!APPLY) { tally.wouldMerge++; continue; }
@@ -63,6 +88,10 @@ async function main() {
     });
     tally.merged++;
   }
+  // UNI records in FCC that are not in the pair list yet (e.g. a new university ID created by a later Darwin sync).
+  const listed = new Set(pairs.map((x) => x.uni));
+  const missing = all.filter((p) => /^UNI/i.test(p.employeeId ?? "") && !listed.has(p.employeeId!.toUpperCase()) && !aliasedUni.has(p.employeeId!.toUpperCase()));
+  console.log(`UNI records in FCC: ${all.filter((p) => /^UNI/i.test(p.employeeId ?? "")).length}; in the pair list: ${pairs.length}; not in the list: ${missing.map((p) => p.employeeId).sort().join(", ") || "none"}`);
   console.log(JSON.stringify(tally));
   process.exit(0);
 }
