@@ -27,6 +27,12 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-07 -- Instructor Archive: old NxtWave employee ID next to the university ID
+
+- Merged payroll-converted instructors show "UNI... / was NW... (NxtWave)" in the Employee ID column; search finds either ID. Date of joining = NxtWave date, with "University: <date>" under it.
+- CSV gains "Previous NxtWave employee ID" and "University joining date".
+- Files: `artifacts/api-server/src/routes/reports.ts` (`loadArchivePeople`), `artifacts/instructor-crm/src/pages/instructor-archive.tsx`. Needs Publish; shows after the merge (`_tmp_merge_uni_nw.ts --apply`).
+
 ## 2026-12-04 -- Payroll-converted instructors: combine the old NW record with the new UNI record
 
 - New table `employee_id_aliases` (UNI ID, old NW ID, NxtWave joining date) -- `lib/db/src/schema/index.ts`.
@@ -36,6 +42,7 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 - NxtWave joining date is also read from Darwin's raw rows under the old NW ID (exit record, full roster, active list); the dry run prints where each date came from.
 - Pair list takes an optional 4th column `nxtwave_joining_date`. A merged person with no known NxtWave date shows a blank Date of joining (never the university date).
 - Anyone with a UNI employee ID is classified Payroll Converted by the sync (manual overrides still win) and counted in the Payroll bucket, not as a Darwin instructor -- `lib/reconcile.ts`, `routes/reports.ts`.
+- 2026-12-07: all 43 pairs confirmed by ID -- TeachOS now carries each UNI ID on the same TeachOS account as the old NW record (`_tmp_give_teachos_check.ts`).
 - After pulling: `pnpm --filter @workspace/db run push`, typecheck, Publish, then run the dry run.
 
 ## 2026-12-04 -- Instructors tab: University joining date column

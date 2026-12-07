@@ -34,6 +34,10 @@ import { downloadCsv, toCsv } from '@/lib/csv';
 type ArchiveRow = {
   id: number;
   employee_id: string | null;
+  // 2026-12-07: payroll-converted instructors now on a university ID (UNI...) -- their old NxtWave employee ID, and the Darwin date of the
+  // UNI record. Null for everyone else.
+  previous_employee_id?: string | null;
+  university_joining_date?: string | null;
   teachos_user_id: string | null;
   full_name: string;
   designation: string | null;
@@ -127,17 +131,17 @@ export default function InstructorArchivePage() {
     if (statusFilter === 'exited') rows = rows.filter((row) => row.status === 'Exited');
     const q = search.trim().toLowerCase();
     if (!q) return rows;
-    return rows.filter((row) => row.full_name.toLowerCase().includes(q) || (row.employee_id ?? '').toLowerCase().includes(q));
+    return rows.filter((row) => row.full_name.toLowerCase().includes(q) || (row.employee_id ?? '').toLowerCase().includes(q) || (row.previous_employee_id ?? '').toLowerCase().includes(q));
   }, [data, search, statusFilter]);
   const pager = usePagedRows(filteredRows, 50);
 
   // Downloads EVERYTHING the current search + status filter matches (all
   // pages, not just the one on screen), same columns as the table.
   const handleDownload = () => {
-    const headers = ['Name', 'Employee ID', 'Gender', 'Designation', 'Bifurcation', 'Subject', 'Department', 'Campus', 'Capability Manager', 'Manager (Darwin)', 'Date of joining', 'Payroll', 'Status', 'Date of Exit', 'Exit Status (Darwin)'];
+    const headers = ['Name', 'Employee ID', 'Previous NxtWave employee ID', 'Gender', 'Designation', 'Bifurcation', 'Subject', 'Department', 'Campus', 'Capability Manager', 'Manager (Darwin)', 'Date of joining', 'University joining date', 'Payroll', 'Status', 'Date of Exit', 'Exit Status (Darwin)'];
     const rows = filteredRows.map((row) => [
-      row.full_name, row.employee_id ?? '', row.gender ?? '', row.designation ?? '', bifurcationLabel(row.classification), row.dept_area ?? '', row.department ?? '',
-      row.institutes.join(', '), row.capability_manager ?? '', row.darwin_manager ?? '', row.date_of_joining ?? '', row.is_payroll ? 'Payroll' : 'Nxtwave',
+      row.full_name, row.employee_id ?? '', row.previous_employee_id ?? '', row.gender ?? '', row.designation ?? '', bifurcationLabel(row.classification), row.dept_area ?? '', row.department ?? '',
+      row.institutes.join(', '), row.capability_manager ?? '', row.darwin_manager ?? '', row.date_of_joining ?? '', row.university_joining_date ?? '', row.is_payroll ? 'Payroll' : 'Nxtwave',
       statusLabel(row.status), row.date_of_exit ?? '', row.exit_status ?? '',
     ]);
     const suffix = statusFilter === 'all' ? '' : `-${statusFilter}`;
@@ -248,7 +252,7 @@ export default function InstructorArchivePage() {
             <tbody>
               {pager.pageRows.map((row) => <tr key={row.id} className="border-b border-border/70 last:border-0 hover:bg-[#f8fafb]">
                 <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border bg-card px-4 py-3 text-[12px] font-semibold text-foreground">{row.full_name}</td>
-                <td className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[11px] text-muted-foreground">{row.employee_id || '—'}</td>
+                <td className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[11px] text-muted-foreground">{row.employee_id || '—'}{row.previous_employee_id && <span className="block text-[10px] opacity-75" title="NxtWave employee ID before the move to university payroll">was {row.previous_employee_id} (NxtWave)</span>}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground" data-testid={`cell-archive-gender-${row.id}`}>{row.gender || '—'}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.designation || '—'}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{bifurcationLabel(row.classification)}</td>
@@ -257,7 +261,7 @@ export default function InstructorArchivePage() {
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.institutes.length > 0 ? row.institutes.join(', ') : '—'}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.capability_manager || '—'}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.darwin_manager || '—'}</td>
-                <td className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[11px] text-muted-foreground">{formatDate(row.date_of_joining)}</td>
+                <td className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[11px] text-muted-foreground">{formatDate(row.date_of_joining)}{row.university_joining_date && <span className="block text-[10px] opacity-75" title="Date of joining the university payroll (new Darwin record)">University: {formatDate(row.university_joining_date)}</span>}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3"><PayrollBadge isPayroll={row.is_payroll} /></td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3"><StatusBadge status={row.status} /></td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[11px] text-muted-foreground">{formatDate(row.date_of_exit)}</td>

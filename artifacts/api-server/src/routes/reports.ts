@@ -2186,13 +2186,27 @@ export async function loadArchivePeople() { // exported for _tmp_archive_vs_over
   } catch (err) {
     console.warn("[archive] deployment dates not readable:", (err as Error).message);
   }
+  // Payroll-converted instructors merged onto their university IDs (2026-12-07, per request): the archive shows the old NxtWave employee
+  // ID next to the current UNI ID, the NxtWave joining date as Date of joining and the Darwin (UNI) date as University joining date.
+  const aliasByEmp = new Map<string, { previous: string; nxtwave: string | null }>();
+  try {
+    for (const a of await db.select().from(employeeIdAliasesTable)) aliasByEmp.set(a.employeeId, { previous: a.previousEmployeeId, nxtwave: a.nxtwaveJoiningDate ?? null });
+  } catch (err) {
+    console.warn("[archive] employee_id_aliases not readable yet:", (err as Error).message);
+  }
   const people = allRows
     .filter((r) => r.inArchiveScope && !NOT_DEPARTMENT_CLASSIFICATIONS.has(r.classification ?? ""))
     .map((r) => {
+      const alias = r.employeeId ? aliasByEmp.get(r.employeeId) : undefined;
+      const idFields = {
+        previous_employee_id: alias?.previous ?? null,
+        university_joining_date: /^UNI/i.test(r.employeeId ?? "") ? r.dateOfJoining ?? null : null,
+        ...(alias ? { date_of_joining: alias.nxtwave } : {}),
+      };
       const deploymentDate = r.teachosUserId ? deployedByUid.get(r.teachosUserId) ?? null : null;
       const summary = toApiArchiveSummary(r, r.employeeId ? archiveExitByEmployee.get(r.employeeId) : undefined);
       const manual = r.employeeId ? manualExitByEmp.get(r.employeeId) : undefined;
-      return { ...summary, ...(manual && summary.status !== "Active" ? { date_of_exit: manual } : {}), deployment_date: deploymentDate, deployed_or_training: deploymentDate ? "Deployed" : "Training", manual_exit_date: manual ?? null }; // manual_exit_date: Exit Breakdown payroll exits (2026-11-12)
+      return { ...summary, ...idFields, ...(manual && summary.status !== "Active" ? { date_of_exit: manual } : {}), deployment_date: deploymentDate, deployed_or_training: deploymentDate ? "Deployed" : "Training", manual_exit_date: manual ?? null }; // manual_exit_date: Exit Breakdown payroll exits (2026-11-12)
     })
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
   return people;
