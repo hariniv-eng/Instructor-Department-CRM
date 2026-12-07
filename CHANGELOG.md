@@ -34,6 +34,8 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 - Instructors tab / profile: "Date of joining" = NxtWave joining date for merged people; "University joining date" = Darwin date of the UNI record -- `artifacts/api-server/src/routes/reports.ts`.
 - Merge script (dry run by default, `--apply` merges only rows marked `yes`): `artifacts/api-server/src/lib/connectors/_tmp_merge_uni_nw.ts`, pairs in `_tmp_uni_nw_pairs.csv` (IDs only). The payroll-move exit stays under the NW ID and is never counted.
 - NxtWave joining date is also read from Darwin's raw rows under the old NW ID (exit record, full roster, active list); the dry run prints where each date came from.
+- Pair list takes an optional 4th column `nxtwave_joining_date`. A merged person with no known NxtWave date shows a blank Date of joining (never the university date).
+- Anyone with a UNI employee ID is classified Payroll Converted by the sync (manual overrides still win) and counted in the Payroll bucket, not as a Darwin instructor -- `lib/reconcile.ts`, `routes/reports.ts`.
 - After pulling: `pnpm --filter @workspace/db run push`, typecheck, Publish, then run the dry run.
 
 ## 2026-12-04 -- Instructors tab: University joining date column

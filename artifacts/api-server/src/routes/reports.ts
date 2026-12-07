@@ -183,10 +183,11 @@ type ArchiveFallback = Pick<ArchiveRow, "employeeId" | "teachosUserId" | "dateOf
 
 // NxtWave joining dates of merged payroll-converted instructors (2026-12-04, employee_id_aliases), keyed by their new university ID.
 // Read defensively: before the database push the table does not exist, and the pages must still load.
-async function loadNxtwaveJoiningByEmployeeId(): Promise<Map<string, string>> {
+// A merged person whose NxtWave date is not known yet maps to null: their Date of joining shows blank, never the university date.
+async function loadNxtwaveJoiningByEmployeeId(): Promise<Map<string, string | null>> {
   try {
     const rows = await db.select({ employeeId: employeeIdAliasesTable.employeeId, d: employeeIdAliasesTable.nxtwaveJoiningDate }).from(employeeIdAliasesTable);
-    return new Map(rows.filter((a) => a.d).map((a) => [a.employeeId, a.d!]));
+    return new Map(rows.map((a) => [a.employeeId, a.d ?? null]));
   } catch (err) {
     console.warn("[joining] employee_id_aliases is not readable yet (run the database push):", (err as Error).message);
     return new Map();
@@ -278,7 +279,7 @@ const toApiInstructorSummary = (row: InstructorRow, contributionByTeachosId: Map
   // blank, regardless of what's sitting in the column from before.
   // 2026-10-13: a person with no current Darwin record falls back to the date archived while they were in Darwin.
   // 2026-12-04: a merged payroll-converted instructor (old NW record now carrying the UNI ID) shows the date they joined NxtWave here.
-  date_of_joining: nxtwaveJoining ?? (row.inDarwin ? row.dateOfJoining : (archived?.dateOfJoining ?? null)),
+  date_of_joining: nxtwaveJoining !== undefined ? nxtwaveJoining : (row.inDarwin ? row.dateOfJoining : (archived?.dateOfJoining ?? null)),
   // University joining date (2026-12-04, per request): payroll-converted instructors are getting Darwin access again under university
   // employee IDs (UNI...); their Darwin "Date Of Joining" is the day they joined the UNIVERSITY payroll, not NxtWave. Shown in its own
   // column for those rows; blank for everyone else. No merge with the old NW records yet.
@@ -427,7 +428,8 @@ export function computeDepartmentAndExceptionRows(rawRows: InstructorRow[]) {
   // TeachOS, never matched Darwin at all — folds in the former Needs-review
   // remainder).
   const darwinInstructorsForCount = allRows.filter((r) => r.inDarwin && (!r.inDarwinFullRoster || isConfirmedDespiteFullRoster(r)) && !r.classification && (r.deptBucket === "tech" || r.deptBucket === "non_tech"));
-  const teachosOnlyForPayrollCount = allRows.filter((r) => r.inTeachos && !r.inDarwin);
+  // 2026-12-04: university-payroll people (UNI IDs) are in Darwin but still Payroll Converted -- counted here, not as Darwin instructors.
+  const teachosOnlyForPayrollCount = allRows.filter((r) => r.inTeachos && (!r.inDarwin || (/^UNI/i.test(r.employeeId ?? "") && r.classification === "payroll_converted")));
   const payrollConvertedForCount = teachosOnlyForPayrollCount.filter((r) => r.classification === "payroll_converted");
   const needsReviewForCount = teachosOnlyForPayrollCount.filter((r) =>
     r.classification !== "excluded_other_department"
@@ -1468,8 +1470,10 @@ async function loadJoiningLookups() {
 }
 function resolveJoining(p: typeof instructorsTable.$inferSelect, lookups: Awaited<ReturnType<typeof loadJoiningLookups>>): { date: string | null; source: JoiningSource | null } {
   // Merged payroll-converted instructor (2026-12-04): the NxtWave joining date wins over the university Darwin date.
-  const nxtwave = p.employeeId ? lookups.nxtwaveByEmployeeId.get(p.employeeId) : undefined;
-  if (nxtwave) return { date: nxtwave, source: "archive" };
+  if (p.employeeId && lookups.nxtwaveByEmployeeId.has(p.employeeId)) {
+    const nxtwave = lookups.nxtwaveByEmployeeId.get(p.employeeId);
+    return nxtwave ? { date: nxtwave, source: "archive" } : { date: null, source: null };
+  }
   if (p.inDarwin && p.dateOfJoining) return { date: p.dateOfJoining, source: "darwin" };
   const fromExit = p.employeeId ? lookups.exitByEmployeeId.get(p.employeeId) : undefined;
   if (fromExit) return { date: fromExit, source: "exit" };

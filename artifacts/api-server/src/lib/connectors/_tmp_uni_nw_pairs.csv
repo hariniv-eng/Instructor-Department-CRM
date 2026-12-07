@@ -1,4 +1,4 @@
-uni_employee_id,nw_employee_id,confirmed
+uni_employee_id,nw_employee_id,confirmed,nxtwave_joining_date
 UNI0000001,NW0004558,yes
 UNI0000002,NW0004223,yes
 UNI0000003,NW2000294,

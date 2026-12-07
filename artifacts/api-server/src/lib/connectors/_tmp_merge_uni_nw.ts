@@ -7,7 +7,8 @@
 //     as "University joining date";
 //   * the payroll-move exit stays in the Darwin exit data under the old NW ID -- separate, and never counted;
 //   * the separate UNI record (and its archive row) is removed; the NW archive row, movements and manual joining move to the UNI ID.
-// Pairs come from _tmp_uni_nw_pairs.csv (IDs only: uni_employee_id,nw_employee_id,confirmed). People are linked ONLY by these IDs.
+// Pairs come from _tmp_uni_nw_pairs.csv (IDs only: uni_employee_id,nw_employee_id,confirmed[,nxtwave_joining_date] -- the date, when
+// given, wins over what FCC has; without any date the merged person's Date of joining stays blank until one is added). People are linked ONLY by these IDs.
 //   Dry run (changes nothing):  pnpm exec tsx src/lib/connectors/_tmp_merge_uni_nw.ts
 //   Real run (only rows with confirmed = yes):  pnpm exec tsx src/lib/connectors/_tmp_merge_uni_nw.ts --apply
 // Needs the database push first (pnpm --filter @workspace/db run push) for the employee_id_aliases table.
@@ -25,7 +26,7 @@ const DARWIN_FIELDS = ["orgEmail", "mobile", "dateOfJoining", "department", "sub
 
 async function main() {
   const lines = fs.readFileSync(PAIRS_FILE, "utf8").split(/\r?\n/).slice(1).map((l) => l.trim()).filter(Boolean);
-  const pairs = lines.map((l) => { const [uni, nw, ok] = l.split(",").map((x) => (x ?? "").trim()); return { uni: uni.toUpperCase(), nw: (nw ?? "").toUpperCase(), ok: /^y(es)?$/i.test(ok ?? "") }; });
+  const pairs = lines.map((l) => { const [uni, nw, ok] = l.split(",").map((x) => (x ?? "").trim()); return { uni: uni.toUpperCase(), nw: (nw ?? "").toUpperCase(), ok: /^y(es)?$/i.test(ok ?? ""), given: toISODate(l.split(",")[3]?.trim() || null) }; });
   const all = await db.select().from(instructorsTable);
   const byEmp = new Map(all.filter((p) => p.employeeId).map((p) => [p.employeeId!.toUpperCase(), p]));
   const aliases = await db.select().from(employeeIdAliasesTable);
@@ -59,14 +60,14 @@ async function main() {
   }
   console.log(APPLY ? "REAL RUN -- merging confirmed pairs" : "DRY RUN -- nothing is changed (add --apply for the real run)");
   const tally = { merged: 0, wouldMerge: 0, notConfirmed: 0, noNw: 0, skipped: 0, already: 0 };
-  for (const { uni, nw, ok } of pairs) {
+  for (const { uni, nw, ok, given } of pairs) {
     if (aliasedUni.has(uni)) { tally.already++; console.log(`${uni}: already merged`); continue; }
     if (!nw) { tally.noNw++; console.log(`${uni}: no old NW ID given -- left as is`); continue; }
     const u = byEmp.get(uni), n = byEmp.get(nw);
     const problem = !u ? "no FCC record with this UNI ID" : !n ? `no FCC record with ${nw}` : u.id === n.id ? "same record" : u.teachosUserId ? "the UNI record already has a TeachOS account -- check by hand" : null;
     if (problem) { tally.skipped++; console.log(`${uni} <- ${nw}: SKIPPED (${problem})`); continue; }
     const nwArchive = archByEmp.get(nw);
-    const found = n!.dateOfJoining ? { date: n!.dateOfJoining, from: "old FCC record" } : nwArchive?.dateOfJoining ? { date: nwArchive.dateOfJoining, from: "archive" }
+    const found = given ? { date: given, from: "given in the pair list" } : n!.dateOfJoining ? { date: n!.dateOfJoining, from: "old FCC record" } : nwArchive?.dateOfJoining ? { date: nwArchive.dateOfJoining, from: "archive" }
       : rawDoj.get(nw) ?? (manualByEmp.get(nw) ? { date: manualByEmp.get(nw)!.dateOfJoining, from: "manual entry" } : null);
     const nxtwaveJoining = found?.date ?? null;
     const patch: Record<string, unknown> = { employeeId: uni };

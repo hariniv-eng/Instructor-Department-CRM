@@ -357,6 +357,13 @@ export const recomputeStatuses = async (options: { grantTeachosOnlyScope?: boole
       classification = "other_department_manual";
       classificationReason = otherDepartmentOverride.reason;
       computedStatus = "other_department";
+    } else if (/^UNI/i.test(row.employeeId ?? "")) {
+      // University payroll (2026-12-04, per request: "these instructors will still be mentioned as payroll converted instructors only").
+      // Payroll-converted instructors now have Darwin records under university employee IDs (UNI...); a Darwin match on a UNI ID does
+      // not make them NxtWave Darwin instructors -- they stay Payroll Converted. Manual overrides above still win.
+      classification = "payroll_converted";
+      classificationReason = `University payroll -- Darwin record under university employee ID ${row.employeeId}; payroll-converted instructor.`;
+      computedStatus = "payroll_converted";
     } else if (deptInfo.bucket === "excluded_ops_managers") {
       classification = "excluded_ops_managers";
       classificationReason = "Delivery Support (Ops and Central Managers) department — not an instructor role";
