@@ -787,6 +787,8 @@ export const employeeIdAliasesTable = pgTable("employee_id_aliases", {
   nxtwaveJoiningDate: date("nxtwave_joining_date"), // e.g. 2025-04-07 (from the old record / its Darwin exit record)
   mergedAt: timestamp("merged_at", { withTimezone: true }).notNull().defaultNow(),
   note: text("note"),
+  // The old NxtWave record's values at the merge (2026-12-07): the Archive shows them next to the current ones wherever they differ.
+  previousValues: jsonb("previous_values").$type<Record<string, string | null>>(),
 });
 
 export const insertAppUserSchema = createInsertSchema(appUsersTable).omit({ id: true, createdAt: true, updatedAt: true });

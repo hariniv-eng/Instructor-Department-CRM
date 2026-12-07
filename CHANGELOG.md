@@ -27,6 +27,12 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-07 -- Instructor Archive: one row per merged person, old and new values together
+
+- The merge (`_tmp_merge_uni_nw.ts --apply`) removes the separate UNI archive row and moves the old NW row onto the UNI ID, so each person has one archive row.
+- It saves the old NxtWave values (name, gender, designation, department, subject, Darwin manager, location, workspace, email) in `employee_id_aliases.previous_values`. Where they differ from today's, the Archive shows "was ... (NxtWave)" under the current value; the CSV puts "new / was old (NxtWave)" in one cell.
+- Needs `pnpm --filter @workspace/db run push` and Publish BEFORE the merge is applied.
+
 ## 2026-12-07 -- Deployed / Training by campus (Instructor Archive + exit data)
 
 - Rule: Training Institute campus only = Training; any other campus = Deployed. The archive keeps a leaver's last campus. No campus on record = the earlier rule (had a first session = Deployed).

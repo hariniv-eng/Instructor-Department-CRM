@@ -77,6 +77,10 @@ async function main() {
       `TeachOS ${n!.teachosUserId ? "linked" : "none"}; Darwin fields updated: ${changed.join(", ") || "none"}${ok ? "" : "  (NOT CONFIRMED -- not merged)"}`);
     if (!ok) { tally.notConfirmed++; continue; }
     if (!APPLY) { tally.wouldMerge++; continue; }
+    // Old NxtWave values, kept so the Archive can show old and new side by side where they differ (2026-12-07, per request).
+    const src = nwArchive ?? n!;
+    const previousValues: Record<string, string | null> = {};
+    for (const f of ["fullName", "gender", "designation", "department", "deptArea", "directManager", "workLocation", "workspace", "orgEmail"] as const) previousValues[f] = (src as unknown as Record<string, unknown>)[f] == null ? null : String((src as unknown as Record<string, unknown>)[f]);
     await db.transaction(async (tx) => {
       await tx.delete(instructorArchiveTable).where(eq(instructorArchiveTable.employeeId, u!.employeeId!));
       if (nwArchive) await tx.update(instructorArchiveTable).set({ employeeId: uni }).where(eq(instructorArchiveTable.id, nwArchive.id));
@@ -85,7 +89,7 @@ async function main() {
       await tx.update(instructorMovementsTable).set({ employeeId: uni }).where(eq(instructorMovementsTable.employeeId, n!.employeeId!));
       const m = manualByEmp.get(nw);
       if (m && !manualByEmp.has(uni)) await tx.update(instructorManualJoiningTable).set({ employeeId: uni }).where(eq(instructorManualJoiningTable.id, m.id));
-      await tx.insert(employeeIdAliasesTable).values({ employeeId: uni, previousEmployeeId: n!.employeeId!, nxtwaveJoiningDate: nxtwaveJoining, note: "payroll-converted: NW record merged with university Darwin record" });
+      await tx.insert(employeeIdAliasesTable).values({ employeeId: uni, previousEmployeeId: n!.employeeId!, nxtwaveJoiningDate: nxtwaveJoining, previousValues, note: "payroll-converted: NW record merged with university Darwin record" });
     });
     tally.merged++;
   }

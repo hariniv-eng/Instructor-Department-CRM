@@ -2188,9 +2188,9 @@ export async function loadArchivePeople() { // exported for _tmp_archive_vs_over
   }
   // Payroll-converted instructors merged onto their university IDs (2026-12-07, per request): the archive shows the old NxtWave employee
   // ID next to the current UNI ID, the NxtWave joining date as Date of joining and the Darwin (UNI) date as University joining date.
-  const aliasByEmp = new Map<string, { previous: string; nxtwave: string | null }>();
+  const aliasByEmp = new Map<string, { previous: string; nxtwave: string | null; values: Record<string, string | null> }>();
   try {
-    for (const a of await db.select().from(employeeIdAliasesTable)) aliasByEmp.set(a.employeeId, { previous: a.previousEmployeeId, nxtwave: a.nxtwaveJoiningDate ?? null });
+    for (const a of await db.select().from(employeeIdAliasesTable)) aliasByEmp.set(a.employeeId, { previous: a.previousEmployeeId, nxtwave: a.nxtwaveJoiningDate ?? null, values: a.previousValues ?? {} });
   } catch (err) {
     console.warn("[archive] employee_id_aliases not readable yet:", (err as Error).message);
   }
@@ -2203,6 +2203,15 @@ export async function loadArchivePeople() { // exported for _tmp_archive_vs_over
         university_joining_date: /^UNI/i.test(r.employeeId ?? "") ? r.dateOfJoining ?? null : null,
         ...(alias ? { date_of_joining: alias.nxtwave } : {}),
       };
+      // Old NxtWave values that differ from today's (2026-12-07, per request: "if any information is not similar in both rows, add both
+      // together in the same block"). Keyed by the archive API field names; only the ones that differ.
+      const previousValues: Record<string, string> = {};
+      if (alias) {
+        const now: Record<string, unknown> = { full_name: r.fullName, gender: r.gender, designation: r.designation, department: r.department, dept_area: r.deptArea, darwin_manager: r.directManager, work_location: r.workLocation, org_email: r.orgEmail };
+        const old: Record<string, string | null | undefined> = { full_name: alias.values.fullName, gender: alias.values.gender, designation: alias.values.designation, department: alias.values.department, dept_area: alias.values.deptArea, darwin_manager: alias.values.directManager, work_location: alias.values.workLocation, org_email: alias.values.orgEmail };
+        const key = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+        for (const [k, v] of Object.entries(old)) if (v && key(v) !== key(now[k])) previousValues[k] = v;
+      }
       const deploymentDate = r.teachosUserId ? deployedByUid.get(r.teachosUserId) ?? null : null;
       // Deployed vs Training by CAMPUS (2026-12-07, per request: "if he is marked to the Training Institute he is a training instructor;
       // marked to any other campus, a deployed instructor"). The archive keeps the last campus a person had, so leavers keep theirs.
@@ -2211,7 +2220,7 @@ export async function loadArchivePeople() { // exported for _tmp_archive_vs_over
       const deployedOrTraining = byCampus === "deployed" ? "Deployed" : byCampus === "in_training" ? "Training" : deploymentDate ? "Deployed" : "Training";
       const summary = toApiArchiveSummary(r, r.employeeId ? archiveExitByEmployee.get(r.employeeId) : undefined);
       const manual = r.employeeId ? manualExitByEmp.get(r.employeeId) : undefined;
-      return { ...summary, ...idFields, ...(manual && summary.status !== "Active" ? { date_of_exit: manual } : {}), deployment_date: deploymentDate, deployed_or_training: deployedOrTraining, deployed_or_training_source: byCampus ? "campus" : "sessions", manual_exit_date: manual ?? null }; // manual_exit_date: Exit Breakdown payroll exits (2026-11-12)
+      return { ...summary, ...idFields, previous_values: previousValues, ...(manual && summary.status !== "Active" ? { date_of_exit: manual } : {}), deployment_date: deploymentDate, deployed_or_training: deployedOrTraining, deployed_or_training_source: byCampus ? "campus" : "sessions", manual_exit_date: manual ?? null }; // manual_exit_date: Exit Breakdown payroll exits (2026-11-12)
     })
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
   return people;

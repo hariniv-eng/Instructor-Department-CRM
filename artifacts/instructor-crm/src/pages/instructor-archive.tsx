@@ -38,6 +38,8 @@ type ArchiveRow = {
   // UNI record. Null for everyone else.
   previous_employee_id?: string | null;
   university_joining_date?: string | null;
+  // Old NxtWave values that differ from today's (merged payroll-converted instructors), keyed by field name.
+  previous_values?: Record<string, string>;
   teachos_user_id: string | null;
   full_name: string;
   designation: string | null;
@@ -109,6 +111,18 @@ function StatusBadge({ status }: { status: ArchiveRow['status'] }) {
   return <span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] ${toneClass}`}>{statusLabel(status)}</span>;
 }
 
+// Merged payroll-converted instructors (2026-12-07): the old NxtWave value under today's one, only where they differ.
+function Was({ row, k }: { row: ArchiveRow; k: string }) {
+  const old = row.previous_values?.[k];
+  return old ? <span className="block text-[10px] text-muted-foreground opacity-75" title="Value on the old NxtWave record, before the move to university payroll">was {old} (NxtWave)</span> : null;
+}
+// CSV: "today / was old (NxtWave)" in one cell when they differ.
+function both(row: ArchiveRow, k: string): string {
+  const now = String((row as unknown as Record<string, unknown>)[k] ?? '');
+  const old = row.previous_values?.[k];
+  return old ? `${now} / was ${old} (NxtWave)` : now;
+}
+
 function formatDate(value: string | null): string {
   if (!value) return '—';
   const parsed = new Date(value);
@@ -143,8 +157,8 @@ export default function InstructorArchivePage() {
   const handleDownload = () => {
     const headers = ['Name', 'Employee ID', 'Previous NxtWave employee ID', 'Gender', 'Designation', 'Bifurcation', 'Subject', 'Department', 'Campus', 'Deployed / Training', 'Capability Manager', 'Manager (Darwin)', 'Date of joining', 'University joining date', 'Payroll', 'Status', 'Date of Exit', 'Exit Status (Darwin)'];
     const rows = filteredRows.map((row) => [
-      row.full_name, row.employee_id ?? '', row.previous_employee_id ?? '', row.gender ?? '', row.designation ?? '', bifurcationLabel(row.classification), row.dept_area ?? '', row.department ?? '',
-      row.institutes.join(', '), row.deployed_or_training ?? '', row.capability_manager ?? '', row.darwin_manager ?? '', row.date_of_joining ?? '', row.university_joining_date ?? '', row.is_payroll ? 'Payroll' : 'Nxtwave',
+      both(row, 'full_name'), row.employee_id ?? '', row.previous_employee_id ?? '', both(row, 'gender'), both(row, 'designation'), bifurcationLabel(row.classification), both(row, 'dept_area'), both(row, 'department'),
+      row.institutes.join(', '), row.deployed_or_training ?? '', row.capability_manager ?? '', both(row, 'darwin_manager'), row.date_of_joining ?? '', row.university_joining_date ?? '', row.is_payroll ? 'Payroll' : 'Nxtwave',
       statusLabel(row.status), row.date_of_exit ?? '', row.exit_status ?? '',
     ]);
     const suffix = statusFilter === 'all' ? '' : `-${statusFilter}`;
@@ -255,19 +269,19 @@ export default function InstructorArchivePage() {
             </thead>
             <tbody>
               {pager.pageRows.map((row) => <tr key={row.id} className="border-b border-border/70 last:border-0 hover:bg-[#f8fafb]">
-                <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border bg-card px-4 py-3 text-[12px] font-semibold text-foreground">{row.full_name}</td>
+                <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border bg-card px-4 py-3 text-[12px] font-semibold text-foreground">{row.full_name}<Was row={row} k="full_name" /></td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[11px] text-muted-foreground">{row.employee_id || '—'}{row.previous_employee_id && <span className="block text-[10px] opacity-75" title="NxtWave employee ID before the move to university payroll">was {row.previous_employee_id} (NxtWave)</span>}</td>
-                <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground" data-testid={`cell-archive-gender-${row.id}`}>{row.gender || '—'}</td>
-                <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.designation || '—'}</td>
+                <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground" data-testid={`cell-archive-gender-${row.id}`}>{row.gender || '—'}<Was row={row} k="gender" /></td>
+                <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.designation || '—'}<Was row={row} k="designation" /></td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{bifurcationLabel(row.classification)}</td>
-                <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.dept_area || '—'}</td>
-                <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.department || '—'}</td>
+                <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.dept_area || '—'}<Was row={row} k="dept_area" /></td>
+                <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.department || '—'}<Was row={row} k="department" /></td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.institutes.length > 0 ? row.institutes.join(', ') : '—'}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px]" title={row.deployed_or_training_source === 'sessions' ? 'No campus on record -- decided by whether they ever had a session scheduled' : 'Decided by campus: Training Institute = Training, any other campus = Deployed'}>
                   {row.deployed_or_training ? <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${row.deployed_or_training === 'Deployed' ? 'bg-[#e6f2f0] text-[#256e65]' : 'bg-[#fbf1dc] text-[#8a6212]'}`}>{row.deployed_or_training}</span> : '—'}
                 </td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.capability_manager || '—'}</td>
-                <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.darwin_manager || '—'}</td>
+                <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.darwin_manager || '—'}<Was row={row} k="darwin_manager" /></td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[11px] text-muted-foreground">{formatDate(row.date_of_joining)}{row.university_joining_date && <span className="block text-[10px] opacity-75" title="Date of joining the university payroll (new Darwin record)">University: {formatDate(row.university_joining_date)}</span>}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3"><PayrollBadge isPayroll={row.is_payroll} /></td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3"><StatusBadge status={row.status} /></td>
