@@ -45,6 +45,9 @@ type ArchiveRow = {
   dept_area: string | null;
   classification: string | null;
   institutes: string[];
+  // 2026-12-07: Deployed (any real campus) vs Training (Training Institute only); no campus on record -> had a first session = Deployed.
+  deployed_or_training?: string;
+  deployed_or_training_source?: 'campus' | 'sessions';
   capability_manager: string | null;
   darwin_manager: string | null;
   date_of_joining: string | null;
@@ -138,10 +141,10 @@ export default function InstructorArchivePage() {
   // Downloads EVERYTHING the current search + status filter matches (all
   // pages, not just the one on screen), same columns as the table.
   const handleDownload = () => {
-    const headers = ['Name', 'Employee ID', 'Previous NxtWave employee ID', 'Gender', 'Designation', 'Bifurcation', 'Subject', 'Department', 'Campus', 'Capability Manager', 'Manager (Darwin)', 'Date of joining', 'University joining date', 'Payroll', 'Status', 'Date of Exit', 'Exit Status (Darwin)'];
+    const headers = ['Name', 'Employee ID', 'Previous NxtWave employee ID', 'Gender', 'Designation', 'Bifurcation', 'Subject', 'Department', 'Campus', 'Deployed / Training', 'Capability Manager', 'Manager (Darwin)', 'Date of joining', 'University joining date', 'Payroll', 'Status', 'Date of Exit', 'Exit Status (Darwin)'];
     const rows = filteredRows.map((row) => [
       row.full_name, row.employee_id ?? '', row.previous_employee_id ?? '', row.gender ?? '', row.designation ?? '', bifurcationLabel(row.classification), row.dept_area ?? '', row.department ?? '',
-      row.institutes.join(', '), row.capability_manager ?? '', row.darwin_manager ?? '', row.date_of_joining ?? '', row.university_joining_date ?? '', row.is_payroll ? 'Payroll' : 'Nxtwave',
+      row.institutes.join(', '), row.deployed_or_training ?? '', row.capability_manager ?? '', row.darwin_manager ?? '', row.date_of_joining ?? '', row.university_joining_date ?? '', row.is_payroll ? 'Payroll' : 'Nxtwave',
       statusLabel(row.status), row.date_of_exit ?? '', row.exit_status ?? '',
     ]);
     const suffix = statusFilter === 'all' ? '' : `-${statusFilter}`;
@@ -240,6 +243,7 @@ export default function InstructorArchivePage() {
                 <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Subject</th>
                 <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Department</th>
                 <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Campus</th>
+                <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Deployed / Training</th>
                 <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Capability Manager</th>
                 <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Manager (Darwin)</th>
                 <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Date of joining</th>
@@ -259,6 +263,9 @@ export default function InstructorArchivePage() {
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.dept_area || '—'}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.department || '—'}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.institutes.length > 0 ? row.institutes.join(', ') : '—'}</td>
+                <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px]" title={row.deployed_or_training_source === 'sessions' ? 'No campus on record -- decided by whether they ever had a session scheduled' : 'Decided by campus: Training Institute = Training, any other campus = Deployed'}>
+                  {row.deployed_or_training ? <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${row.deployed_or_training === 'Deployed' ? 'bg-[#e6f2f0] text-[#256e65]' : 'bg-[#fbf1dc] text-[#8a6212]'}`}>{row.deployed_or_training}</span> : '—'}
+                </td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.capability_manager || '—'}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.darwin_manager || '—'}</td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[11px] text-muted-foreground">{formatDate(row.date_of_joining)}{row.university_joining_date && <span className="block text-[10px] opacity-75" title="Date of joining the university payroll (new Darwin record)">University: {formatDate(row.university_joining_date)}</span>}</td>

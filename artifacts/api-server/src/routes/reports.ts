@@ -5,7 +5,7 @@ import { requireAuth, requireRole } from "../middlewares/auth";
 import { cell, parseLooseDate, toISODate } from "../lib/reconcile";
 import { archiveInstructors } from "../lib/archiveInstructors";
 import { TRAINING_COURSE_TAXONOMY, isResolvedCourse } from "../data/trainingCourseTaxonomy";
-import { TECH_AREAS, normalizeSubjectArea } from "../lib/departmentTaxonomy";
+import { TECH_AREAS, normalizeSubjectArea, classifyDeployment } from "../lib/departmentTaxonomy";
 import { isPinnedConfirmedInstructor, TEACHOS_ONLY_UNREVIEWED } from "../data/classificationOverrides";
 import { productOf } from "../lib/product";
 import { taughtSubjectColumn, courseColumnOf, portalColumnOf, TAUGHT_SUBJECT_COLUMNS } from "../lib/connectors/taughtTraining";
@@ -2204,9 +2204,14 @@ export async function loadArchivePeople() { // exported for _tmp_archive_vs_over
         ...(alias ? { date_of_joining: alias.nxtwave } : {}),
       };
       const deploymentDate = r.teachosUserId ? deployedByUid.get(r.teachosUserId) ?? null : null;
+      // Deployed vs Training by CAMPUS (2026-12-07, per request: "if he is marked to the Training Institute he is a training instructor;
+      // marked to any other campus, a deployed instructor"). The archive keeps the last campus a person had, so leavers keep theirs.
+      // No campus on record -> the earlier rule (ever had a first session scheduled = Deployed).
+      const byCampus = classifyDeployment(r.institutes ?? []);
+      const deployedOrTraining = byCampus === "deployed" ? "Deployed" : byCampus === "in_training" ? "Training" : deploymentDate ? "Deployed" : "Training";
       const summary = toApiArchiveSummary(r, r.employeeId ? archiveExitByEmployee.get(r.employeeId) : undefined);
       const manual = r.employeeId ? manualExitByEmp.get(r.employeeId) : undefined;
-      return { ...summary, ...idFields, ...(manual && summary.status !== "Active" ? { date_of_exit: manual } : {}), deployment_date: deploymentDate, deployed_or_training: deploymentDate ? "Deployed" : "Training", manual_exit_date: manual ?? null }; // manual_exit_date: Exit Breakdown payroll exits (2026-11-12)
+      return { ...summary, ...idFields, ...(manual && summary.status !== "Active" ? { date_of_exit: manual } : {}), deployment_date: deploymentDate, deployed_or_training: deployedOrTraining, deployed_or_training_source: byCampus ? "campus" : "sessions", manual_exit_date: manual ?? null }; // manual_exit_date: Exit Breakdown payroll exits (2026-11-12)
     })
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
   return people;

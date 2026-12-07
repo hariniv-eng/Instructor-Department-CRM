@@ -27,6 +27,12 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-07 -- Deployed / Training by campus (Instructor Archive + exit data)
+
+- Rule: Training Institute campus only = Training; any other campus = Deployed. The archive keeps a leaver's last campus. No campus on record = the earlier rule (had a first session = Deployed).
+- Instructor Archive: new "Deployed / Training" column (and in the CSV). Exit breakdown and Overview Exit data use the same field, so they follow the new rule.
+- Files: `artifacts/api-server/src/routes/reports.ts` (`loadArchivePeople`), `artifacts/instructor-crm/src/pages/instructor-archive.tsx`, `dashboard.tsx` (tooltip). Needs Publish.
+
 ## 2026-12-07 -- Instructor Archive: old NxtWave employee ID next to the university ID
 
 - Merged payroll-converted instructors show "UNI... / was NW... (NxtWave)" in the Employee ID column; search finds either ID. Date of joining = NxtWave date, with "University: <date>" under it.

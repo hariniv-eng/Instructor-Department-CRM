@@ -721,7 +721,7 @@ function ExitKpiCard({ exitCandidates }: { exitCandidates: InstructorSummary[] }
                     <td className="px-3 py-2 font-mono-ui text-muted-foreground">{row.employeeId ?? '—'}</td>
                     <td className="px-3 py-2 text-muted-foreground">{row.subject ?? '—'}</td>
                     <td className="px-3 py-2 text-muted-foreground">{row.manager ?? '—'}</td>
-                    <td className="px-3 py-2" title={row.deployed === 'Deployed' ? 'Had sessions scheduled (first session in Contribution)' : 'Never had a session scheduled'}>{row.deployed}</td>
+                    <td className="px-3 py-2" title="By campus: Training Institute = Training, any other campus = Deployed (no campus on record: had a session scheduled = Deployed)">{row.deployed}</td>
                     {section.showMarked && <td className="px-3 py-2">{chip(row.markedAs, 'amber')}</td>}
                     {section.key !== 'exits' && <td className="px-3 py-2">{chip(row.approval, 'amber')}</td>}
                     <td className="whitespace-nowrap px-3 py-2 text-muted-foreground" title={row.dateIsRaised ? 'Date the exit was raised (no date of exit on the record)' : undefined}>{row.date ? (row.dateIsRaised ? `Raised ${formatExitDate(row.date)}` : formatExitDate(row.date)) : '—'}</td>
