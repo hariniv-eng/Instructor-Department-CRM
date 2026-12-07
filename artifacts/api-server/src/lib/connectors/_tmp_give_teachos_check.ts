@@ -36,6 +36,28 @@ async function main() {
   const byE = group((r) => plain(r.e)), byN = group((r) => nameKey(plain(r.n)));
   const st = (rs: Record<string, unknown>[]) => rs.map((r) => plain(r.st) || "(blank)").join("/");
 
+  // A. Has TeachOS switched payroll-converted instructors to their university IDs (2026-12-07, per request)? Every TeachOS row whose
+  // employee id starts with UNI, and for each UNI <-> NW pair: which ID TeachOS carries now, and whether it is the SAME TeachOS account
+  // as the old NW record in FCC.
+  const uniRows = R.filter((r) => /^UNI/.test(plain(r.e)));
+  console.log(`A. TeachOS rows with a UNI employee ID: ${uniRows.length} (of ${R.length} rows)`);
+  const pairTally = new Map<string, number>();
+  for (const [uni, nw] of [...oldOf].sort()) {
+    const tU = byE.get(uni) ?? [], tN = byE.get(nw) ?? [];
+    const nwRec = byEmp.get(nw), uniRec = byEmp.get(uni);
+    const acct = nwRec?.teachosUserId ? norm(nwRec.teachosUserId) : "";
+    const same = tU.some((r) => plain(r.u) === acct);
+    const v = tU.length && !tN.length ? (same ? "switched to UNI (same TeachOS account)" : "switched to UNI (DIFFERENT TeachOS account)")
+      : tU.length && tN.length ? "both UNI and NW rows in TeachOS"
+      : tN.length ? "still the OLD NW ID in TeachOS" : "neither ID in TeachOS";
+    pairTally.set(v, (pairTally.get(v) ?? 0) + 1);
+    console.log(`   ${uni} <- ${nw} | ${(nwRec ?? uniRec)?.fullName ?? "-"} | ${v}${tU.length ? ` | status ${st(tU)}` : tN.length ? ` | status ${st(tN)}` : ""}`);
+  }
+  const unpaired = uniRows.filter((r) => !oldOf.has(plain(r.e)));
+  if (unpaired.length) console.log(`   UNI IDs in TeachOS that are not in our 43-pair list: ${unpaired.map((r) => `${plain(r.e)} (${plain(r.n)})`).join(", ")}`);
+  console.log("   Summary:"); for (const [k, n] of [...pairTally].sort((a, b) => b[1] - a[1])) console.log(`      ${n} -- ${k}`);
+  console.log("\nB. Give TeachOS access check");
+
   const give = all.filter((p) => p.inDarwin && !p.inTeachos).sort((a, b) => (a.employeeId ?? "").localeCompare(b.employeeId ?? ""));
   console.log(`In Darwin, not in TeachOS in FCC: ${give.length} (UNI IDs: ${give.filter((p) => /^UNI/i.test(p.employeeId ?? "")).length})\n`);
   const tally = new Map<string, number>();
