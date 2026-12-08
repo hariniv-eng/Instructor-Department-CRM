@@ -27,6 +27,11 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-08 -- Exited only after the last working day
+
+- An Approved Darwin exit shows as Exited (Instructor Archive, Overview Exit data, exit card) only after its Date Of Exit has passed (IST); until then the person shows as SNP. Applies to everyone, not only people a Capability Manager marked Serving Notice Period. Prompted by NW0004376.
+- `artifacts/api-server/src/routes/reports.ts` (`toApiArchiveSummary`). `_tmp_exit_person.ts` gains `--all`. Needs Publish.
+
 ## 2026-12-07 -- Instructor Archive: one row per merged person, old and new values together
 
 - The merge (`_tmp_merge_uni_nw.ts --apply`) removes the separate UNI archive row and moves the old NW row onto the UNI ID, so each person has one archive row.

@@ -116,7 +116,11 @@ const toApiArchiveSummary = (row: ArchiveRow, approvedExit?: ApprovedExitFallbac
   // Pending With Approver is "Pending", not Exited. A Capability Manager's Serving Notice Period mark wins over it (SNP), and SNP still
   // turns Exited only when the exit is Approved and the Date Of Exit has passed (snpEnded above).
   const pendingExit = (approvedExit?.status ?? "").trim().toLowerCase().startsWith("pending");
-  const status: "Active" | "Exited" | "SNP" | "Pending" = manualPayroll ? "Active" : manualSnp && !snpEnded ? "SNP" : pendingExit ? "Pending" : exitDate ? "Exited" : "Active";
+  // Notice period still running (2026-12-08, per request: NW0004376 -- Approved exit, last working day today, already shown as Exited): an
+  // Approved exit counts as Exited only AFTER the Date Of Exit (last working day, IST) -- for everyone, not only people a Capability
+  // Manager marked Serving Notice Period. Until then the person is SNP. No Date Of Exit on record -> Exited as before.
+  const noticeRunning = (approvedExit?.status ?? "").trim().toLowerCase() === "approved" && !!approvedExit?.lastWorkingDate && approvedExit.lastWorkingDate >= todayIst;
+  const status: "Active" | "Exited" | "SNP" | "Pending" = manualPayroll ? "Active" : manualSnp && !snpEnded ? "SNP" : pendingExit ? "Pending" : noticeRunning ? "SNP" : exitDate ? "Exited" : "Active";
   return {
     id: row.id,
     employee_id: row.employeeId,
