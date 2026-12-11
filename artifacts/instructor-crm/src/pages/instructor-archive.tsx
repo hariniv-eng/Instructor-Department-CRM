@@ -136,12 +136,17 @@ export default function InstructorArchivePage() {
   const data = query.data;
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'snp' | 'pending' | 'exited'>('all');
+  // Payroll converted section (2026-12-11, per request): payroll-converted instructors on their own, with the NEW (university, UNI...)
+  // employee ID in Employee ID and the OLD NxtWave employee ID in its own column.
+  const [section, setSection] = useState<'all' | 'payroll'>('all');
+  const payrollView = section === 'payroll';
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: QUERY_KEY });
 
   const filteredRows = useMemo(() => {
     if (!data) return [];
     let rows = data.people;
+    if (payrollView) rows = rows.filter((row) => row.is_payroll);
     if (statusFilter === 'active') rows = rows.filter((row) => row.status === 'Active');
     if (statusFilter === 'snp') rows = rows.filter((row) => row.status === 'SNP');
     if (statusFilter === 'pending') rows = rows.filter((row) => row.status === 'Pending');
@@ -149,7 +154,7 @@ export default function InstructorArchivePage() {
     const q = search.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter((row) => row.full_name.toLowerCase().includes(q) || (row.employee_id ?? '').toLowerCase().includes(q) || (row.previous_employee_id ?? '').toLowerCase().includes(q));
-  }, [data, search, statusFilter]);
+  }, [data, search, statusFilter, payrollView]);
   const pager = usePagedRows(filteredRows, 50);
 
   // Downloads EVERYTHING the current search + status filter matches (all
@@ -239,6 +244,15 @@ export default function InstructorArchivePage() {
       </div>}
     </div>}
 
+    {data && data.total > 0 && <div data-testid="archive-sections" className="mb-4 flex flex-wrap items-center gap-2">
+      {([['all', 'All instructors', data.people.length], ['payroll', 'Payroll converted', data.people.filter((p) => p.is_payroll).length]] as const).map(([key, label, n]) =>
+        <button key={key} type="button" data-testid={`button-archive-section-${key}`} onClick={() => setSection(key)}
+          className={`rounded-lg px-3.5 py-2 text-[12px] font-bold transition-colors ${section === key ? 'bg-foreground text-background shadow-sm' : 'border border-border bg-card text-muted-foreground hover:text-foreground'}`}>
+          {label} <span className="ml-1 tabular-nums opacity-70">{formatKpi(n)}</span>
+        </button>)}
+      {payrollView && <span className="text-[11px] text-muted-foreground">Employee ID = current (university) ID; NxtWave employee ID = their ID before the move to university payroll.</span>}
+    </div>}
+
     {data && data.total === 0 && <EmptyState title="No archive data yet" description="This fills in automatically the next time Darwin/TeachOS data syncs." />}
 
     {data && data.total > 0 && filteredRows.length === 0 && <EmptyState title="No one matches this search" description="Try a broader search, clear the search box, or change the status filter." />}
@@ -251,6 +265,7 @@ export default function InstructorArchivePage() {
               <tr className="border-b border-border bg-[#f4f7f9]">
                 <th className="sticky left-0 z-10 whitespace-nowrap border-r border-border bg-[#f4f7f9] px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Name</th>
                 <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Employee ID</th>
+                {payrollView && <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">NxtWave employee ID</th>}
                 <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Gender</th>
                 <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Designation</th>
                 <th className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Bifurcation</th>
@@ -270,7 +285,8 @@ export default function InstructorArchivePage() {
             <tbody>
               {pager.pageRows.map((row) => <tr key={row.id} className="border-b border-border/70 last:border-0 hover:bg-[#f8fafb]">
                 <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border bg-card px-4 py-3 text-[12px] font-semibold text-foreground">{row.full_name}<Was row={row} k="full_name" /></td>
-                <td className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[11px] text-muted-foreground">{row.employee_id || '—'}{row.previous_employee_id && <span className="block text-[10px] opacity-75" title="NxtWave employee ID before the move to university payroll">was {row.previous_employee_id} (NxtWave)</span>}</td>
+                <td className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[11px] text-muted-foreground">{row.employee_id || '—'}{!payrollView && row.previous_employee_id && <span className="block text-[10px] opacity-75" title="NxtWave employee ID before the move to university payroll">was {row.previous_employee_id} (NxtWave)</span>}</td>
+                {payrollView && <td className="whitespace-nowrap border-r border-border px-4 py-3 font-mono-ui text-[11px] text-muted-foreground" title={row.previous_employee_id ? 'NxtWave employee ID before the move to university payroll' : 'No university ID merged yet'}>{row.previous_employee_id || '—'}</td>}
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground" data-testid={`cell-archive-gender-${row.id}`}>{row.gender || '—'}<Was row={row} k="gender" /></td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{row.designation || '—'}<Was row={row} k="designation" /></td>
                 <td className="whitespace-nowrap border-r border-border px-4 py-3 text-[12px] text-muted-foreground">{bifurcationLabel(row.classification)}</td>

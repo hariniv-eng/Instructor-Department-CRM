@@ -27,6 +27,11 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-11 -- Instructor Archive: Payroll converted section
+
+- New section buttons "All instructors" / "Payroll converted" on the Instructor Archive. The payroll section lists payroll-converted instructors only, with Employee ID = current (university, UNI...) ID and a new "NxtWave employee ID" column with their old NW ID (filled once the merge has run).
+- `artifacts/instructor-crm/src/pages/instructor-archive.tsx`. Needs Publish.
+
 ## 2026-12-08 -- Exited only after the last working day
 
 - An Approved Darwin exit shows as Exited (Instructor Archive, Overview Exit data, exit card) only after its Date Of Exit has passed (IST); until then the person shows as SNP. Applies to everyone, not only people a Capability Manager marked Serving Notice Period. Prompted by NW0004376.
