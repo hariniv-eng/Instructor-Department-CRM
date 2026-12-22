@@ -9,6 +9,7 @@ import {
   hashPassword,
   verifyPassword,
   toSafeAppUser,
+  isAllowedAdmin,
 } from "../lib/auth";
 import { requireAuth } from "../middlewares/auth";
 
@@ -34,7 +35,7 @@ router.post("/auth/login", async (req, res) => {
   // Admin-only now (2026-09: the Manager role has no login of its own
   // anymore, see routes/index.ts), and none of those three cases should be
   // distinguishable from a failed login attempt.
-  if (!user || !user.isActive || user.role !== "admin") {
+  if (!user || !user.isActive || user.role !== "admin" || !isAllowedAdmin(user.email)) {
     res.status(401).json({ error: "Invalid email or password" });
     return;
   }
@@ -73,6 +74,10 @@ router.post("/auth/password", requireAuth, async (req, res) => {
     res.status(400).json({ error: "current_password and new_password are required" });
     return;
   }
+  if (process.env.ADMIN_INITIAL_PASSWORD && newPassword === process.env.ADMIN_INITIAL_PASSWORD) {
+    res.status(400).json({ error: "Choose a password different from the initial password" });
+    return;
+  }
   if (newPassword.length < 8) {
     res.status(400).json({ error: "new_password must be at least 8 characters" });
     return;
@@ -88,7 +93,7 @@ router.post("/auth/password", requireAuth, async (req, res) => {
   const { hash, salt } = await hashPassword(newPassword);
   await db
     .update(appUsersTable)
-    .set({ passwordHash: hash, passwordSalt: salt, updatedAt: new Date() })
+    .set({ passwordHash: hash, passwordSalt: salt, mustChangePassword: false, updatedAt: new Date() })
     .where(eq(appUsersTable.id, user.id));
 
   res.status(204).end();

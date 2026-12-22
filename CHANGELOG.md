@@ -27,6 +27,13 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-22 -- Admin access from one secret (ADMIN_EMAILS)
+
+- `ADMIN_EMAILS` (Replit Secret): all admin emails, comma-separated. When set, only those emails can sign in or keep a session; removing an email takes access away at once. Not set = no change.
+- `ADMIN_INITIAL_PASSWORD` (Replit Secret): at server start, every email on the list without an account gets one with this password and must set their own on first sign-in (new "Set your own password" screen). Existing accounts are never changed.
+- Files: `lib/db/src/schema/index.ts` (`app_users.must_change_password`), `artifacts/api-server/src/lib/auth.ts`, `routes/auth.ts`, `middlewares/auth.ts`, `index.ts`, `artifacts/instructor-crm/src/pages/change-password.tsx`, `App.tsx`.
+- After pulling: `pnpm --filter @workspace/db run push`, set the two secrets (your own email included), typecheck, Publish.
+
 ## 2026-12-11 -- Instructor Archive: Payroll converted section
 
 - New section buttons "All instructors" / "Payroll converted" on the Instructor Archive. The payroll section lists payroll-converted instructors only, with Employee ID = current (university, UNI...) ID and a new "NxtWave employee ID" column with their old NW ID (filled once the merge has run).

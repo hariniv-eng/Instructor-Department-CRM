@@ -59,6 +59,37 @@ export async function destroySession(token: string): Promise<void> {
   await db.delete(appSessionsTable).where(eq(appSessionsTable.token, token));
 }
 
+// --- Admin list (2026-12-22, per request: "put all the admin access emails in one secret") ---
+// ADMIN_EMAILS (Replit Secret): every admin's email, separated by commas, semicolons or new lines. When it is set, ONLY those emails can
+// sign in or keep a session -- removing an email takes that person's access away at once. When it is not set, nothing changes (every
+// active admin account works, as before), so deploying this can never lock anyone out by itself.
+export function adminEmailList(): string[] {
+  return (process.env.ADMIN_EMAILS ?? "").split(/[,;\n]/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+}
+export function isAllowedAdmin(email: string): boolean {
+  const list = adminEmailList();
+  return list.length === 0 || list.includes(email.trim().toLowerCase());
+}
+
+// Creates a login for every email on ADMIN_EMAILS that has none yet, with the shared initial password from ADMIN_INITIAL_PASSWORD (Replit
+// Secret) and must_change_password = true, so each person sets their own password on first sign-in. Existing accounts are never changed.
+// Runs at server start. Never logs a password.
+export async function ensureAdminAccounts(): Promise<string[]> {
+  const list = adminEmailList();
+  const initial = process.env.ADMIN_INITIAL_PASSWORD;
+  if (!list.length || !initial) return [];
+  const created: string[] = [];
+  for (const email of list) {
+    const existing = await db.select({ id: appUsersTable.id }).from(appUsersTable).where(eq(appUsersTable.email, email)).limit(1);
+    if (existing.length) continue;
+    const { hash, salt } = await hashPassword(initial);
+    const name = email.split("@")[0].split(/[._-]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") || "Admin";
+    await db.insert(appUsersTable).values({ email, passwordHash: hash, passwordSalt: salt, fullName: name, role: "admin", isActive: true, mustChangePassword: true });
+    created.push(email);
+  }
+  return created;
+}
+
 export async function getSessionUser(token: string | undefined): Promise<AppUser | null> {
   if (!token) return null;
 
@@ -70,7 +101,7 @@ export async function getSessionUser(token: string | undefined): Promise<AppUser
     .limit(1);
 
   const user = rows[0]?.user;
-  if (!user || !user.isActive) return null;
+  if (!user || !user.isActive || !isAllowedAdmin(user.email)) return null;
   return user;
 }
 
@@ -82,5 +113,6 @@ export function toSafeAppUser(user: AppUser) {
     role: user.role,
     is_active: user.isActive,
     last_login_at: user.lastLoginAt,
+    must_change_password: user.mustChangePassword,
   };
 }

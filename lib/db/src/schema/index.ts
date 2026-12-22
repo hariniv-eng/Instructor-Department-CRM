@@ -750,6 +750,8 @@ export const appUsersTable = pgTable("app_users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  // 2026-12-22: accounts created from the ADMIN_EMAILS secret start with the shared initial password and must set their own on first sign-in.
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
 });
 
 // Opaque server-side session, looked up by the random token stored in the

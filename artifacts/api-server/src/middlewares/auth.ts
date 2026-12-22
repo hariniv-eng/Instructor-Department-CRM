@@ -23,6 +23,11 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   }
 
   req.user = user;
+  // First sign-in with the shared initial password (2026-12-22): nothing but the /auth routes until the person sets their own password.
+  if (user.mustChangePassword && !req.originalUrl.includes("/auth/")) {
+    res.status(403).json({ error: "Set your own password first", code: "password_change_required" });
+    return;
+  }
   next();
 }
 

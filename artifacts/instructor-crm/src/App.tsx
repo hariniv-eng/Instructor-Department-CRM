@@ -19,6 +19,7 @@ import ContributionPage from '@/pages/contribution';
 import InstructorArchivePage from '@/pages/instructor-archive';
 import ExitBreakdownPage from '@/pages/exit-breakdown';
 import LoginPage from '@/pages/login';
+import ChangePasswordPage from '@/pages/change-password';
 import AccessChoicePage from '@/pages/access-choice';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
 import { isManagerViewChosen } from '@/hooks/use-view-mode';
@@ -72,6 +73,8 @@ function Guard({ children }: { children: ReactNode }) {
 
   if (isLoading) return <FullscreenLoader />;
   if (!user && (isAdminOnlyPath || !hasManagerView)) return <FullscreenLoader />;
+  // Account made from the ADMIN_EMAILS secret, still on the shared initial password (2026-12-22): set their own first.
+  if (user && (user as { must_change_password?: boolean }).must_change_password) return <ChangePasswordPage />;
 
   return <>{children}</>;
 }
