@@ -27,6 +27,10 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-23 -- New Capability Manager: Nishut Suman Mahunta
+
+- Added to `artifacts/api-server/src/data/validCapabilityManagers.ts`. TeachOS rows naming him are accepted as Capability Manager on the next sync; he also appears in the Capability Manager dropdowns. Needs Publish + Sync Now.
+
 ## 2026-12-22 -- Admin access from one secret (ADMIN_EMAILS)
 
 - `ADMIN_EMAILS` (Replit Secret): all admin emails, comma-separated. When set, only those emails can sign in or keep a session; removing an email takes access away at once. Not set = no change.

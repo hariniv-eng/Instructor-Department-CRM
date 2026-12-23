@@ -44,6 +44,7 @@ export const VALID_CAPABILITY_MANAGERS: string[] = [
   "Katuri Karthik",
   "Kushal Kumar Terli",
   "Meka Sri Satya Prudhvi Charan",
+  "Nishut Suman Mahunta", // NW0007823, added 2026-12-23 (per request: new Capability Manager)
   "Nunna Naga Venkata Dasaradhi",
   "Pasupuleti Sai Krishna Chakradhar", // NW0007993, added 2026-11-10 (per request: new Capability Manager)
   "Penumarthi Satya Syamala",
