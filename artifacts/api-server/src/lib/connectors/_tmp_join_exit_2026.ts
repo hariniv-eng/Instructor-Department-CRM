@@ -26,7 +26,7 @@ const FULL = process.argv.includes("--full");
 
 async function main() {
   const payrollIds = new Set((await db.select({ e: instructorsTable.employeeId, c: instructorsTable.classification, v: instructorsTable.exitVerification }).from(instructorsTable))
-    .filter((p) => p.c === "payroll_converted" || p.v === "payroll_converted").map((p) => up(p.e)).filter(Boolean));
+    .filter((p) => p.c === "payroll_converted") /* classification only (2026-12-24): the manual "Payroll Converted" mark sits wrongly on ~500 active NxtWave instructors */.map((p) => up(p.e)).filter(Boolean));
 
   type P = { id: string; name: string; dept: string; designation: string; joined: string | null; exitStatus?: string; lwd?: string | null; reason?: string; kind?: string };
   const people = new Map<string, P>();
