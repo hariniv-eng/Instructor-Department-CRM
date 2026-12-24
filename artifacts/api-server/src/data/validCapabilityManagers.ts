@@ -86,6 +86,9 @@ export const CAPABILITY_MANAGER_ALIASES: Record<string, string> = {
   Riya: "Riya Rai",
   Pradeep: "Pradeep Jat",
   Akhil: "Akhilendar Reddy",
+  // 2026-12-23: how TeachOS records Nishut Suman Mahunta (NW0007823) -- "Nishut Mahunta" (20 instructors), "Nishut Sumanth Mahunta" (3).
+  "Nishut Mahunta": "Nishut Suman Mahunta",
+  "Nishut Sumanth Mahunta": "Nishut Suman Mahunta",
 };
 
 // Capability Manager by the MANAGER'S TeachOS user id (2026-10-19, per request): "whoever is mapped as an instructor to that manager's
