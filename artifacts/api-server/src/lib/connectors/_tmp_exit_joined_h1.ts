@@ -51,6 +51,30 @@ async function main() {
   console.log("\n# | Name | Employee ID | Subject | Department | Designation | Date of joining | Darwin exit status | Date of exit");
   out.sort((a, b) => a.joined.localeCompare(b.joined) || a.name.localeCompare(b.name))
     .forEach((r, i) => console.log(`${i + 1} | ${r.name} | ${r.id} | ${r.subject} | ${r.dept} | ${r.designation} | ${r.joined}${r.how === "from tenure" ? " (from tenure)" : ""} | ${r.status} | ${r.lwd ?? "-"}`));
+  // EXITED in the period from an "Instructors – <subject>" department (2026-12-24, per request): latest exit record Approved, "Date Of Exit"
+  // (last working day) in the period and already passed. Revoked / Rejected never count; Pending is counted separately; payroll moves left out.
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  type E = { id: string; name: string; dept: string; designation: string; joined: string | null; lwd: string };
+  const exited: E[] = []; let pending = 0;
+  for (const [id, x] of latest) {
+    const dept = (cell(x.raw, "Current Department", "Department") ?? "").trim();
+    if (!/^Instructors\s*[–-]\s*\S/i.test(dept)) continue;
+    if (/^UNI/.test(id) || payroll.has(id) || /payroll|universit/i.test(cell(x.raw, "Reason", "reason") ?? "")) continue;
+    const st = (cell(x.raw, "Status", "status") ?? "").trim().toLowerCase(), lwd = toISODate(cell(x.raw, "Date Of Exit", "date_of_exit") ?? null);
+    if (!lwd || lwd < from || lwd > to) continue;
+    if (st.startsWith("pending")) { pending++; continue; }
+    if (st !== "approved" || lwd >= today) continue;
+    exited.push({ id, name: x.name, dept: dept.replace(/\s*\([^)]*\)\s*$/, ""), designation: (cell(x.raw, "Current Designation", "Designation") ?? "").replace(/\s*\([^)]*\)\s*$/, ""),
+      joined: toISODate(cell(x.raw, "Date Of Joining", "Date of Joining") ?? null), lwd });
+  }
+  console.log(`\n================ EXITED ${from} to ${to}, "Instructors – <subject>" departments (exit details): ${exited.length}  (pending approval, not counted: ${pending}) ================`);
+  console.log("\nMonth | Exited");
+  for (let m = 1; m <= 6; m++) { const mm = `${from.slice(0, 4)}-${String(m).padStart(2, "0")}`; console.log(`${["Jan", "Feb", "Mar", "Apr", "May", "Jun"][m - 1]} | ${exited.filter((e) => e.lwd.startsWith(mm)).length}`); }
+  const byD = new Map<string, number>(); for (const e of exited) byD.set(e.dept, (byD.get(e.dept) ?? 0) + 1);
+  console.log("\nDepartment | Exited"); for (const [k, n] of [...byD].sort((a, b) => b[1] - a[1])) console.log(`${k} | ${n}`); console.log(`TOTAL | ${exited.length}`);
+  console.log("\n# | Name | Employee ID | Department | Designation | Date of joining | Date of exit");
+  exited.sort((a, b) => a.lwd.localeCompare(b.lwd) || a.name.localeCompare(b.name))
+    .forEach((e, i) => console.log(`${i + 1} | ${e.name} | ${e.id} | ${e.dept} | ${e.designation} | ${e.joined ?? "-"} | ${e.lwd}`));
   process.exit(0);
 }
 main().catch((e) => { console.error(e); process.exit(1); });
