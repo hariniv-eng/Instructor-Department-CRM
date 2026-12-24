@@ -48,17 +48,19 @@ async function main() {
     p.reason = [cell(raw, "Reason", "reason"), cell(raw, "Reason For Exit", "Exit Reason", "Separation Reason")].filter(Boolean).join(" / ");
     people.set(id, p);
   }
-  const joined = [...people.values()].filter((p) => p.joined?.startsWith(YEAR));
+  // No payroll instructors anywhere (2026-12-24, per request): university IDs (UNI...) and anyone FCC files as payroll converted are left out.
+  const isPayroll = (p: P) => /^UNI/.test(p.id) || payrollIds.has(p.id);
+  const joined = [...people.values()].filter((p) => p.joined?.startsWith(YEAR) && !isPayroll(p));
   const exits: P[] = [], pending: P[] = [], payrollMoves: P[] = [];
   for (const p of people.values()) {
     const st = (p.exitStatus ?? "").toLowerCase();
     if (!st || st === "revoked" || st === "rejected") continue;
-    const payroll = payrollIds.has(p.id) || /payroll|universit/i.test(p.reason ?? "");
+    const payroll = isPayroll(p) || /payroll|universit/i.test(p.reason ?? "");
     if (st.startsWith("pending")) { if (!payroll) pending.push(p); continue; }
     if (st !== "approved" || !p.lwd?.startsWith(YEAR) || p.lwd >= today) continue;
     (payroll ? payrollMoves : exits).push(p);
   }
-  console.log(`Darwin, Instructors Department, ${YEAR} (till ${today}):\n`);
+  console.log(`Darwin, Instructors Department, ${YEAR} (till ${today}) -- payroll instructors left out:\n`);
   console.log("Month | Joined | Exited (approved, last day passed)");
   let tj = 0, te = 0;
   MONTHS.forEach((m, i) => {
@@ -68,6 +70,22 @@ async function main() {
     if (`${mm}-01` <= today) console.log(`${m} ${YEAR} | ${j} | ${e}`);
   });
   console.log(`TOTAL | ${tj} | ${te}`);
+  // Two views (2026-12-24, per request): (1) January-June 2026, (2) department-wise -- for January-June and for the whole year to date.
+  const inRange = (d: string | null | undefined, from: string, to: string) => !!d && d >= from && d <= to;
+  const H1 = [`${YEAR}-01-01`, `${YEAR}-06-30`] as const, YTD = [`${YEAR}-01-01`, today] as const;
+  const j1 = joined.filter((p) => inRange(p.joined, ...H1)), e1 = exits.filter((p) => inRange(p.lwd, ...H1));
+  console.log(`\n(1) JANUARY - JUNE ${YEAR}: joined ${j1.length}, exited ${e1.length}`);
+  const deptName = (d: string) => d.replace(/\s*\([^)]*\)\s*$/, "").replace(/^Instructors\s*[–-]\s*/i, "").trim() || "(no department)";
+  const deptTable = (label: string, js: P[], es: P[]) => {
+    const t = new Map<string, { j: number; e: number }>();
+    for (const p of js) { const k = deptName(p.dept); t.set(k, { j: (t.get(k)?.j ?? 0) + 1, e: t.get(k)?.e ?? 0 }); }
+    for (const p of es) { const k = deptName(p.dept); t.set(k, { j: t.get(k)?.j ?? 0, e: (t.get(k)?.e ?? 0) + 1 }); }
+    console.log(`\n(2) DEPARTMENT-WISE, ${label}:\nDepartment | Joined | Exited`);
+    for (const [k, v] of [...t].sort((a, b) => b[1].j + b[1].e - (a[1].j + a[1].e))) console.log(`${k} | ${v.j} | ${v.e}`);
+    console.log(`TOTAL | ${js.length} | ${es.length}`);
+  };
+  deptTable(`January - June ${YEAR}`, j1, e1);
+  deptTable(`January ${YEAR} - ${today}`, joined, exits);
   console.log(`\nNot counted as exits: pending approval ${pending.length}; payroll moves (NxtWave -> university payroll) ${payrollMoves.length}.`);
   console.log(`Of the ${tj} who joined in ${YEAR}, ${joined.filter((p) => exits.includes(p)).length} have also exited in ${YEAR}.`);
 
