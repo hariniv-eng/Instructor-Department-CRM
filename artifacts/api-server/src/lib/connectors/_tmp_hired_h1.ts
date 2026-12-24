@@ -111,6 +111,22 @@ async function main() {
   console.log("\nSubject | Hired | Exited");
   for (const [k, v] of [...bySubject].sort((a, b) => b[1].h + b[1].e - (a[1].h + a[1].e))) console.log(`${k} | ${v.h} | ${v.e}`);
   console.log(`TOTAL | ${hiredH1.length} | ${exitsH1.length}`);
+  // Exits of the period by the year they JOINED (2026-12-24, per request: "were they joined in 2026 or 2025?"), from the exit record's joining date.
+  const yearOf = (e: H) => e.joined?.slice(0, 4) ?? "not known";
+  const years = [...new Set(exitsH1.map(yearOf))].sort().reverse();
+  console.log(`\nEXITED ${from} to ${to}, BY YEAR OF JOINING:\nJoined in | Exited`);
+  for (const y of years) console.log(`${y} | ${exitsH1.filter((e) => yearOf(e) === y).length}`);
+  console.log(`TOTAL | ${exitsH1.length}`);
+  console.log(`\nSame, by exit month:\nMonth | ${years.join(" | ")} | Total`);
+  for (let m = 1; m <= 6; m++) {
+    const mm = `${from.slice(0, 4)}-${String(m).padStart(2, "0")}`, inM = exitsH1.filter((e) => e.lwd?.startsWith(mm));
+    console.log(`${["Jan", "Feb", "Mar", "Apr", "May", "Jun"][m - 1]} | ${years.map((y) => inM.filter((e) => yearOf(e) === y).length).join(" | ")} | ${inM.length}`);
+  }
+  console.log(`\nSame, by subject:\nSubject | ${years.join(" | ")} | Total`);
+  for (const sub of [...new Set(exitsH1.map((e) => e.subject))].sort()) {
+    const inS = exitsH1.filter((e) => e.subject === sub);
+    console.log(`${sub} | ${years.map((y) => inS.filter((e) => yearOf(e) === y).length).join(" | ")} | ${inS.length}`);
+  }
   console.log(`\nHired and since left (not in the roster any more):`);
   [...hires.values()].filter((h) => h.source.startsWith("exit")).forEach((h, i) => console.log(`   ${i + 1}. ${h.name} | ${h.id} | ${h.subject} | joined ${h.joined}`));
   console.log(`\nThe full roster lists ${rows.length} people in total; departments seen that start with "Instructors": ${[...new Set(rows.filter((r) => isInstructorsDept(r.dept)).map((r) => deptName(r.dept)))].length}.`);
