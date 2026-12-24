@@ -1,0 +1,85 @@
+// One-off, READ-ONLY (2026-12-24, per request: "instructor data from January 2026 till date -- number of people who joined and exited
+// this year, from Darwin"). Straight from FCC's copy of Darwin (as of the last Darwin sync):
+//   JOINED = Darwin "Date Of Joining" in 2026, Instructors Department only -- people still employed (Instructors-department pull) plus
+//            people who have since left (their Darwin exit record carries the same joining date).
+//   EXITED = Darwin exit records, Instructors Department only, latest record per employee, status Approved, "Date Of Exit" (last working
+//            day) in 2026 and already passed. Revoked / Rejected never count; Pending is listed separately. The move from NxtWave payroll
+//            to university payroll is NOT an exit: records whose reason mentions payroll / university, and people FCC files as payroll
+//            converted, are left out (shown separately).
+// Monthly table on screen; join_exit_2026.csv with every person (HAS NAMES -- gzip, download, then delete both).
+//   pnpm exec tsx src/lib/connectors/_tmp_join_exit_2026.ts && gzip -kf join_exit_2026.csv
+import fs from "node:fs";
+import { db, darwinboxActiveTable, darwinboxExitsTable, instructorsTable } from "@workspace/db";
+import { cell, toISODate } from "../reconcile";
+
+const csv = (v: unknown) => { const t = String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+const up = (s: unknown) => String(s ?? "").trim().toUpperCase();
+const YEAR = "2026";
+const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const isInstructorDept = (raw: Record<string, unknown>) => /instructor/i.test(`${cell(raw, "Top Department", "top_department") ?? ""} ${cell(raw, "Current Department", "Department", "department") ?? ""}`);
+
+async function main() {
+  const payrollIds = new Set((await db.select({ e: instructorsTable.employeeId, c: instructorsTable.classification, v: instructorsTable.exitVerification }).from(instructorsTable))
+    .filter((p) => p.c === "payroll_converted" || p.v === "payroll_converted").map((p) => up(p.e)).filter(Boolean));
+
+  type P = { id: string; name: string; dept: string; designation: string; joined: string | null; exitStatus?: string; lwd?: string | null; reason?: string; kind?: string };
+  const people = new Map<string, P>();
+  for (const d of await db.select().from(darwinboxActiveTable)) {
+    const raw = d.rawData as Record<string, unknown>, id = up(d.employeeId);
+    if (!id) continue;
+    people.set(id, { id, name: d.fullName ?? cell(raw, "Full Name", "Employee Name") ?? "", dept: cell(raw, "Department", "Current Department") ?? "", designation: cell(raw, "Designation", "Current Designation") ?? "",
+      joined: toISODate(cell(raw, "Date Of Joining", "Date of Joining") ?? null) });
+  }
+  // Latest exit record per employee (by "Exit Date", then row number -- the same order FCC uses).
+  const latest = new Map<string, { rank: string; id: number; raw: Record<string, unknown>; name: string | null }>();
+  for (const x of await db.select().from(darwinboxExitsTable)) {
+    const raw = x.rawData as Record<string, unknown>, id = up(x.employeeId);
+    if (!id || !isInstructorDept(raw)) continue;
+    const rank = toISODate(cell(raw, "Exit Date", "exit_date") ?? null) ?? "";
+    const cur = latest.get(id);
+    if (!cur || rank > cur.rank || (rank === cur.rank && x.id > cur.id)) latest.set(id, { rank, id: x.id, raw, name: x.fullName });
+  }
+  for (const [id, { raw, name }] of latest) {
+    const p = people.get(id) ?? { id, name: name ?? cell(raw, "Full Name", "Employee Name") ?? "", dept: cell(raw, "Current Department", "Department") ?? "", designation: cell(raw, "Current Designation", "Designation") ?? "",
+      joined: toISODate(cell(raw, "Date Of Joining", "Date of Joining") ?? null) };
+    p.exitStatus = (cell(raw, "Status", "status") ?? "").trim();
+    p.lwd = toISODate(cell(raw, "Date Of Exit", "date_of_exit") ?? null);
+    p.reason = [cell(raw, "Reason", "reason"), cell(raw, "Reason For Exit", "Exit Reason", "Separation Reason")].filter(Boolean).join(" / ");
+    people.set(id, p);
+  }
+  const joined = [...people.values()].filter((p) => p.joined?.startsWith(YEAR));
+  const exits: P[] = [], pending: P[] = [], payrollMoves: P[] = [];
+  for (const p of people.values()) {
+    const st = (p.exitStatus ?? "").toLowerCase();
+    if (!st || st === "revoked" || st === "rejected") continue;
+    const payroll = payrollIds.has(p.id) || /payroll|universit/i.test(p.reason ?? "");
+    if (st.startsWith("pending")) { if (!payroll) pending.push(p); continue; }
+    if (st !== "approved" || !p.lwd?.startsWith(YEAR) || p.lwd >= today) continue;
+    (payroll ? payrollMoves : exits).push(p);
+  }
+  console.log(`Darwin, Instructors Department, ${YEAR} (till ${today}):\n`);
+  console.log("Month | Joined | Exited (approved, last day passed)");
+  let tj = 0, te = 0;
+  MONTHS.forEach((m, i) => {
+    const mm = `${YEAR}-${String(i + 1).padStart(2, "0")}`;
+    const j = joined.filter((p) => p.joined!.startsWith(mm)).length, e = exits.filter((p) => p.lwd!.startsWith(mm)).length;
+    tj += j; te += e;
+    if (`${mm}-01` <= today) console.log(`${m} ${YEAR} | ${j} | ${e}`);
+  });
+  console.log(`TOTAL | ${tj} | ${te}`);
+  console.log(`\nNot counted as exits: pending approval ${pending.length}; payroll moves (NxtWave -> university payroll) ${payrollMoves.length}.`);
+  console.log(`Of the ${tj} who joined in ${YEAR}, ${joined.filter((p) => exits.includes(p)).length} have also exited in ${YEAR}.`);
+
+  // One row per person who joined or exited in 2026 (2026-12-24, per request: "just name, employee id, joined date, and exit date if exited").
+  const rows = new Map<string, P>();
+  for (const p of [...joined, ...exits]) rows.set(p.id, p);
+  const exitIds = new Set(exits.map((p) => p.id));
+  const out = [["Name", "Employee ID", "Date of joining", "Date of exit"].join(",")];
+  for (const p of [...rows.values()].sort((a, b) => (a.joined ?? "").localeCompare(b.joined ?? "") || a.name.localeCompare(b.name)))
+    out.push([p.name, p.id, p.joined ?? "", exitIds.has(p.id) ? p.lwd ?? "" : ""].map(csv).join(","));
+  fs.writeFileSync("join_exit_2026.csv", out.join("\n") + "\n");
+  console.log("\nWrote join_exit_2026.csv (HAS NAMES -- gzip, download, delete).");
+  process.exit(0);
+}
+main().catch((e) => { console.error(e); process.exit(1); });
