@@ -5,6 +5,7 @@
 //   pnpm exec tsx src/lib/connectors/_tmp_hired_h1.ts            (other dates: add FROM TO, e.g. 2026-01-01 2026-06-30)
 import { db, darwinboxFullRosterTable, darwinboxExitsTable, instructorsTable, instructorArchiveTable, employeeIdAliasesTable } from "@workspace/db";
 import { cell, toISODate } from "../reconcile";
+import { classifyDepartment, subjectFromDesignation, normalizeSubjectArea } from "../departmentTaxonomy";
 
 const up = (s: unknown) => String(s ?? "").trim().toUpperCase();
 
@@ -60,6 +61,58 @@ async function main() {
   console.log("\n#  | Name | Employee ID | Department (at the payroll move) | Designation | Date of joining (NxtWave) | In TeachOS now");
   phIn.sort((a, b) => a.joined!.localeCompare(b.joined!)).forEach((r, i) => console.log(`${i + 1} | ${r.name} | ${r.id} | ${r.dept || "-"} | ${r.designation || "-"} | ${r.joined} | ${r.inTeachos ? "yes" : "no"}`));
   console.log(`\nGRAND TOTAL hired ${from} to ${to}: ${kept.length} (Darwin roster, "Instructors –" departments) + ${phIn.length} (payroll) = ${kept.length + phIn.length}`);
+  // ===== HIRED + EXITED, January-June (2026-12-24, per request) =====
+  // Exit records (Darwin), Instructors Department (top department), latest record per person (by "Exit Date", then row number).
+  //   HIRED (complete): the roster hires and payroll hires above, PLUS people whose exit record shows a joining date in the period (hired and
+  //     already gone -- they are no longer in the roster). Each person once.
+  //   EXITED: latest record Approved, "Date Of Exit" (last working day) in the period and already passed. Revoked / Rejected never count,
+  //     Pending is shown separately, and the move to university payroll is never an exit (payroll-converted people / reason mentions it).
+  // Subject per person: Darwin department (old NIAT_ names included), else the designation's words, else the subject FCC has.
+  const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const latestExit = new Map<string, { rank: string; rowId: number; raw: Record<string, unknown>; name: string }>();
+  for (const x of await db.select().from(darwinboxExitsTable)) {
+    const raw = x.rawData as Record<string, unknown>, id = up(x.employeeId);
+    if (!id || !/instructor/i.test(`${cell(raw, "Top Department") ?? ""} ${cell(raw, "Current Department", "Department") ?? ""}`)) continue;
+    const rank = toISODate(cell(raw, "Exit Date", "exit_date") ?? null) ?? "", cur = latestExit.get(id);
+    if (!cur || rank > cur.rank || (rank === cur.rank && x.id > cur.rowId)) latestExit.set(id, { rank, rowId: x.id, raw, name: x.fullName ?? cell(raw, "Full Name", "Employee Name") ?? "" });
+  }
+  const fccArea = new Map(all.filter((p) => p.employeeId).map((p) => [up(p.employeeId), p.manualDeptArea || p.deptArea || ""]));
+  const subjectOf = (id: string, dept: string, designation: string) => String(normalizeSubjectArea(classifyDepartment(dept, null, designation).area || subjectFromDesignation(designation) || fccArea.get(id) || "") || "Not known");
+  type H = { id: string; name: string; subject: string; joined: string | null; lwd: string | null; source: string };
+  const hires = new Map<string, H>();
+  for (const r of kept) hires.set(r.id, { id: r.id, name: r.name, subject: subjectOf(r.id, r.dept, r.designation), joined: r.joined, lwd: null, source: "Darwin roster" });
+  for (const r of phIn) if (!hires.has(r.id)) hires.set(r.id, { id: r.id, name: r.name, subject: subjectOf(r.id, r.dept, r.designation), joined: r.joined, lwd: null, source: "payroll" });
+  const exitsH1: H[] = []; let pendingH1 = 0, payrollMovesH1 = 0;
+  for (const [id, x] of latestExit) {
+    const dept = cell(x.raw, "Current Department", "Department") ?? "", desig = cell(x.raw, "Current Designation", "Designation") ?? "";
+    const joinedX = toISODate(cell(x.raw, "Date Of Joining", "Date of Joining") ?? null), lwd = toISODate(cell(x.raw, "Date Of Exit", "date_of_exit") ?? null);
+    const status = (cell(x.raw, "Status", "status") ?? "").trim().toLowerCase();
+    const isPayrollMove = /^UNI/.test(id) || payroll.has(id) || /payroll|universit/i.test(`${cell(x.raw, "Reason", "reason") ?? ""}`);
+    if (!isPayrollMove && joinedX && joinedX >= from && joinedX <= to && !hires.has(id))
+      hires.set(id, { id, name: x.name, subject: subjectOf(id, dept, desig), joined: joinedX, lwd: null, source: "exit record (hired and since left)" });
+    if (status === "revoked" || status === "rejected") continue;
+    if (isPayrollMove) { if (lwd && lwd >= from && lwd <= to) payrollMovesH1++; continue; }
+    if (status.startsWith("pending")) { if (lwd && lwd >= from && lwd <= to) pendingH1++; continue; }
+    if (status === "approved" && lwd && lwd >= from && lwd <= to && lwd < todayIst) exitsH1.push({ id, name: x.name, subject: subjectOf(id, dept, desig), joined: joinedX, lwd, source: "exit" });
+  }
+  const hiredH1 = [...hires.values()].filter((h) => h.subject !== "Not known" || true);
+  console.log(`\n================ HIRED AND EXITED, ${from} to ${to} (payroll moves are not exits) ================`);
+  console.log(`HIRED: ${hiredH1.length}  (Darwin roster ${[...hires.values()].filter((h) => h.source === "Darwin roster").length}, payroll ${[...hires.values()].filter((h) => h.source === "payroll").length}, hired and since left ${[...hires.values()].filter((h) => h.source.startsWith("exit")).length})`);
+  console.log(`EXITED: ${exitsH1.length}  (not counted: ${pendingH1} pending approval, ${payrollMovesH1} payroll moves)`);
+  console.log("\nMonth | Hired | Exited");
+  for (let m = 1; m <= 6; m++) {
+    const mm = `${from.slice(0, 4)}-${String(m).padStart(2, "0")}`;
+    console.log(`${["Jan", "Feb", "Mar", "Apr", "May", "Jun"][m - 1]} | ${hiredH1.filter((h) => h.joined?.startsWith(mm)).length} | ${exitsH1.filter((e) => e.lwd?.startsWith(mm)).length}`);
+  }
+  console.log(`TOTAL | ${hiredH1.length} | ${exitsH1.length}`);
+  const bySubject = new Map<string, { h: number; e: number }>();
+  for (const h of hiredH1) bySubject.set(h.subject, { h: (bySubject.get(h.subject)?.h ?? 0) + 1, e: bySubject.get(h.subject)?.e ?? 0 });
+  for (const e of exitsH1) bySubject.set(e.subject, { h: bySubject.get(e.subject)?.h ?? 0, e: (bySubject.get(e.subject)?.e ?? 0) + 1 });
+  console.log("\nSubject | Hired | Exited");
+  for (const [k, v] of [...bySubject].sort((a, b) => b[1].h + b[1].e - (a[1].h + a[1].e))) console.log(`${k} | ${v.h} | ${v.e}`);
+  console.log(`TOTAL | ${hiredH1.length} | ${exitsH1.length}`);
+  console.log(`\nHired and since left (not in the roster any more):`);
+  [...hires.values()].filter((h) => h.source.startsWith("exit")).forEach((h, i) => console.log(`   ${i + 1}. ${h.name} | ${h.id} | ${h.subject} | joined ${h.joined}`));
   console.log(`\nThe full roster lists ${rows.length} people in total; departments seen that start with "Instructors": ${[...new Set(rows.filter((r) => isInstructorsDept(r.dept)).map((r) => deptName(r.dept)))].length}.`);
   process.exit(0);
 }
