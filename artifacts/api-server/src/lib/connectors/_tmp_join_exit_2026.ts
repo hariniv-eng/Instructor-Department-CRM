@@ -9,7 +9,7 @@
 // Monthly table on screen; join_exit_2026.csv with every person (HAS NAMES -- gzip, download, then delete both).
 //   pnpm exec tsx src/lib/connectors/_tmp_join_exit_2026.ts && gzip -kf join_exit_2026.csv
 import fs from "node:fs";
-import { db, darwinboxActiveTable, darwinboxExitsTable, instructorsTable } from "@workspace/db";
+import { db, darwinboxActiveTable, darwinboxFullRosterTable, darwinboxExitsTable, instructorsTable } from "@workspace/db";
 import { cell, toISODate } from "../reconcile";
 
 const csv = (v: unknown) => { const t = String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
@@ -19,13 +19,17 @@ const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year:
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const isInstructorDept = (raw: Record<string, unknown>) => /instructor/i.test(`${cell(raw, "Top Department", "top_department") ?? ""} ${cell(raw, "Current Department", "Department", "department") ?? ""}`);
 
+// --full (2026-12-24, per request: "from the full Darwin roster"): joiners from Darwin's FULL company roster (every department) and exits from
+// every Darwin exit record, not only the Instructors Department. Combine with --sdi for SDI designations company-wide.
+const FULL = process.argv.includes("--full");
+
 async function main() {
   const payrollIds = new Set((await db.select({ e: instructorsTable.employeeId, c: instructorsTable.classification, v: instructorsTable.exitVerification }).from(instructorsTable))
     .filter((p) => p.c === "payroll_converted" || p.v === "payroll_converted").map((p) => up(p.e)).filter(Boolean));
 
   type P = { id: string; name: string; dept: string; designation: string; joined: string | null; exitStatus?: string; lwd?: string | null; reason?: string; kind?: string };
   const people = new Map<string, P>();
-  for (const d of await db.select().from(darwinboxActiveTable)) {
+  for (const d of await db.select().from(FULL ? darwinboxFullRosterTable : darwinboxActiveTable)) {
     const raw = d.rawData as Record<string, unknown>, id = up(d.employeeId);
     if (!id) continue;
     people.set(id, { id, name: d.fullName ?? cell(raw, "Full Name", "Employee Name") ?? "", dept: cell(raw, "Department", "Current Department") ?? "", designation: cell(raw, "Designation", "Current Designation") ?? "",
@@ -35,7 +39,7 @@ async function main() {
   const latest = new Map<string, { rank: string; id: number; raw: Record<string, unknown>; name: string | null }>();
   for (const x of await db.select().from(darwinboxExitsTable)) {
     const raw = x.rawData as Record<string, unknown>, id = up(x.employeeId);
-    if (!id || !isInstructorDept(raw)) continue;
+    if (!id || (!FULL && !isInstructorDept(raw))) continue;
     const rank = toISODate(cell(raw, "Exit Date", "exit_date") ?? null) ?? "";
     const cur = latest.get(id);
     if (!cur || rank > cur.rank || (rank === cur.rank && x.id > cur.id)) latest.set(id, { rank, id: x.id, raw, name: x.fullName });
@@ -67,7 +71,7 @@ async function main() {
     if (!keep(p)) continue;
     (payroll ? payrollMoves : exits).push(p);
   }
-  console.log(`Darwin, Instructors Department, ${YEAR} (till ${today}) -- payroll instructors left out:\n`);
+  console.log(`Darwin, ${FULL ? "FULL roster (all departments)" : "Instructors Department"}, ${YEAR} (till ${today}) -- payroll instructors left out:\n`);
   console.log("Month | Joined | Exited (approved, last day passed)");
   let tj = 0, te = 0;
   MONTHS.forEach((m, i) => {
