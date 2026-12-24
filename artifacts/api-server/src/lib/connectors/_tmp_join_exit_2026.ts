@@ -9,7 +9,7 @@
 // Monthly table on screen; join_exit_2026.csv with every person (HAS NAMES -- gzip, download, then delete both).
 //   pnpm exec tsx src/lib/connectors/_tmp_join_exit_2026.ts && gzip -kf join_exit_2026.csv
 import fs from "node:fs";
-import { db, darwinboxActiveTable, darwinboxFullRosterTable, darwinboxExitsTable, instructorsTable } from "@workspace/db";
+import { db, darwinboxActiveTable, darwinboxFullRosterTable, darwinboxExitsTable, instructorsTable, instructorArchiveTable } from "@workspace/db";
 import { cell, toISODate } from "../reconcile";
 
 const csv = (v: unknown) => { const t = String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
@@ -34,6 +34,21 @@ async function main() {
     if (!id) continue;
     people.set(id, { id, name: d.fullName ?? cell(raw, "Full Name", "Employee Name") ?? "", dept: cell(raw, "Department", "Current Department") ?? "", designation: cell(raw, "Designation", "Current Designation") ?? "",
       joined: toISODate(cell(raw, "Date Of Joining", "Date of Joining") ?? null) });
+  }
+  // Hires who have since MOVED out of the Instructors Department (2026-12-24, per request: "add them in the hired data"): anyone in the full
+  // Darwin roster who FCC's Instructor Archive has as a department member at some point (by employee ID), with their Darwin joining date.
+  // Their subject comes from FCC (the archive's subject), since their current Darwin department is no longer an Instructors one.
+  const archiveAll = await db.select({ e: instructorArchiveTable.employeeId, area: instructorArchiveTable.deptArea, manualArea: instructorArchiveTable.manualDeptArea }).from(instructorArchiveTable);
+  const fccSubject = new Map(archiveAll.filter((a) => a.e).map((a) => [up(a.e), a.manualArea || a.area || ""]));
+  if (!FULL) {
+    const archive = await db.select({ e: instructorArchiveTable.employeeId, inScope: instructorArchiveTable.inArchiveScope, area: instructorArchiveTable.deptArea, manualArea: instructorArchiveTable.manualDeptArea }).from(instructorArchiveTable);
+    const areaOf = new Map(archive.filter((a) => a.e && a.inScope).map((a) => [up(a.e), a.manualArea || a.area || ""]));
+    for (const d of await db.select().from(darwinboxFullRosterTable)) {
+      const raw = d.rawData as Record<string, unknown>, id = up(d.employeeId);
+      if (!id || people.has(id) || !areaOf.has(id)) continue;
+      people.set(id, { id, name: d.fullName ?? cell(raw, "Full Name", "Employee Name") ?? "", dept: `Instructors – ${areaOf.get(id) || "subject not set"}`, kind: "moved",
+        designation: cell(raw, "Designation", "Current Designation") ?? "", joined: toISODate(cell(raw, "Date Of Joining", "Date of Joining") ?? null) });
+    }
   }
   // Latest exit record per employee (by "Exit Date", then row number -- the same order FCC uses).
   const latest = new Map<string, { rank: string; id: number; raw: Record<string, unknown>; name: string | null }>();
@@ -85,7 +100,7 @@ async function main() {
   const inRange = (d: string | null | undefined, from: string, to: string) => !!d && d >= from && d <= to;
   const H1 = [`${YEAR}-01-01`, `${YEAR}-06-30`] as const, YTD = [`${YEAR}-01-01`, today] as const;
   const j1 = joined.filter((p) => inRange(p.joined, ...H1)), e1 = exits.filter((p) => inRange(p.lwd, ...H1));
-  console.log(`\n(1) JANUARY - JUNE ${YEAR}: joined ${j1.length}, exited ${e1.length}`);
+  console.log(`\n(1) JANUARY - JUNE ${YEAR}: joined ${j1.length} (of them ${j1.filter((p) => p.kind === "moved").length} since moved out of the Instructors Department), exited ${e1.length}`);
   const deptName = (d: string) => d.replace(/\s*\([^)]*\)\s*$/, "").replace(/^Instructors\s*[–-]\s*/i, "").trim() || "(no department)";
   const deptTable = (label: string, js: P[], es: P[]) => {
     const t = new Map<string, { j: number; e: number }>();
@@ -106,6 +121,21 @@ async function main() {
     levels(`January - June ${YEAR}`, j1, e1);
     levels(`January ${YEAR} - ${today}`, joined, exits);
   }
+  // (3) SUBJECT-WISE (2026-12-24, per request: joiners and exits of January-June by subject, old NIAT department names included): the subject
+  // is the Darwin "Instructors – <subject>" department; for an old NIAT_ name (or any other department) it is the subject FCC has for them.
+  const subjectOf = (p: P) => {
+    const m = /^Instructors\s*[–-]\s*(.+?)(\s*\([^)]*\))?$/i.exec(p.dept.trim());
+    return m ? m[1].trim() : fccSubject.get(p.id) || `${deptName(p.dept)} (subject unknown)`;
+  };
+  const subjectTable = (label: string, js: P[], es: P[]) => {
+    const t = new Map<string, { j: number; e: number }>();
+    for (const p of js) { const k = subjectOf(p); t.set(k, { j: (t.get(k)?.j ?? 0) + 1, e: t.get(k)?.e ?? 0 }); }
+    for (const p of es) { const k = subjectOf(p); t.set(k, { j: t.get(k)?.j ?? 0, e: (t.get(k)?.e ?? 0) + 1 }); }
+    console.log(`\n(3) SUBJECT-WISE, ${label}:\nSubject | Joined | Exited`);
+    for (const [k, v] of [...t].sort((a, b) => b[1].j + b[1].e - (a[1].j + a[1].e))) console.log(`${k} | ${v.j} | ${v.e}`);
+    console.log(`TOTAL | ${js.length} | ${es.length}`);
+  };
+  subjectTable(`January - June ${YEAR}`, j1, e1);
   deptTable(`January - June ${YEAR}`, j1, e1);
   deptTable(`January ${YEAR} - ${today}`, joined, exits);
   console.log(`\nNot counted as exits: pending approval ${pending.length}; payroll moves (NxtWave -> university payroll) ${payrollMoves.length}.`);
