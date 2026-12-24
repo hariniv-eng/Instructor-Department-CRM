@@ -50,14 +50,21 @@ async function main() {
   }
   // No payroll instructors anywhere (2026-12-24, per request): university IDs (UNI...) and anyone FCC files as payroll converted are left out.
   const isPayroll = (p: P) => /^UNI/.test(p.id) || payrollIds.has(p.id);
-  const joined = [...people.values()].filter((p) => p.joined?.startsWith(YEAR) && !isPayroll(p));
+  // Optional designation filter (2026-12-24, per request: "all the SDI"): --sdi keeps only Software Developer & Instructor designations
+  // (any level, e.g. "Software Developer & Instructor SDI CP - L1", "Software Developer and Instructor").
+  const SDI = /software\s+developer\s*(&|and)\s*instructor|\bSDI\b/i;
+  const onlySdi = process.argv.includes("--sdi");
+  const keep = (p: P) => !onlySdi || SDI.test(p.designation);
+  if (onlySdi) console.log("Only Software Developer & Instructor (SDI) designations.\n");
+  const joined = [...people.values()].filter((p) => p.joined?.startsWith(YEAR) && !isPayroll(p) && keep(p));
   const exits: P[] = [], pending: P[] = [], payrollMoves: P[] = [];
   for (const p of people.values()) {
     const st = (p.exitStatus ?? "").toLowerCase();
     if (!st || st === "revoked" || st === "rejected") continue;
     const payroll = isPayroll(p) || /payroll|universit/i.test(p.reason ?? "");
-    if (st.startsWith("pending")) { if (!payroll) pending.push(p); continue; }
+    if (st.startsWith("pending")) { if (!payroll && keep(p)) pending.push(p); continue; }
     if (st !== "approved" || !p.lwd?.startsWith(YEAR) || p.lwd >= today) continue;
+    if (!keep(p)) continue;
     (payroll ? payrollMoves : exits).push(p);
   }
   console.log(`Darwin, Instructors Department, ${YEAR} (till ${today}) -- payroll instructors left out:\n`);
@@ -84,6 +91,17 @@ async function main() {
     for (const [k, v] of [...t].sort((a, b) => b[1].j + b[1].e - (a[1].j + a[1].e))) console.log(`${k} | ${v.j} | ${v.e}`);
     console.log(`TOTAL | ${js.length} | ${es.length}`);
   };
+  if (onlySdi) {
+    const levels = (label: string, js: P[], es: P[]) => {
+      const t = new Map<string, { j: number; e: number }>();
+      for (const p of js) t.set(p.designation, { j: (t.get(p.designation)?.j ?? 0) + 1, e: t.get(p.designation)?.e ?? 0 });
+      for (const p of es) t.set(p.designation, { j: t.get(p.designation)?.j ?? 0, e: (t.get(p.designation)?.e ?? 0) + 1 });
+      console.log(`\nSDI BY DESIGNATION, ${label}:\nDesignation | Joined | Exited`);
+      for (const [k, v] of [...t].sort((a, b) => b[1].j + b[1].e - (a[1].j + a[1].e))) console.log(`${k} | ${v.j} | ${v.e}`);
+    };
+    levels(`January - June ${YEAR}`, j1, e1);
+    levels(`January ${YEAR} - ${today}`, joined, exits);
+  }
   deptTable(`January - June ${YEAR}`, j1, e1);
   deptTable(`January ${YEAR} - ${today}`, joined, exits);
   console.log(`\nNot counted as exits: pending approval ${pending.length}; payroll moves (NxtWave -> university payroll) ${payrollMoves.length}.`);
