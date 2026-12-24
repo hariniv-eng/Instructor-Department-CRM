@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import { db, darwinboxActiveTable, darwinboxFullRosterTable, darwinboxExitsTable, instructorsTable, instructorArchiveTable } from "@workspace/db";
 import { cell, toISODate } from "../reconcile";
+import { classifyDepartment, subjectFromDesignation, normalizeSubjectArea } from "../departmentTaxonomy";
 
 const csv = (v: unknown) => { const t = String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
 const up = (s: unknown) => String(s ?? "").trim().toUpperCase();
@@ -123,10 +124,10 @@ async function main() {
   }
   // (3) SUBJECT-WISE (2026-12-24, per request: joiners and exits of January-June by subject, old NIAT department names included): the subject
   // is the Darwin "Instructors – <subject>" department; for an old NIAT_ name (or any other department) it is the subject FCC has for them.
-  const subjectOf = (p: P) => {
-    const m = /^Instructors\s*[–-]\s*(.+?)(\s*\([^)]*\))?$/i.exec(p.dept.trim());
-    return m ? m[1].trim() : fccSubject.get(p.id) || `${deptName(p.dept)} (subject unknown)`;
-  };
+  // Same subject rules FCC uses everywhere: the Darwin department first (old NIAT_ names included, e.g. NIAT_Instructors_DSA -> DSA), then the
+  // words of the Darwin designation ("English Instructor", "Mathematics Instructor", "Tech Instructor - DSA"), then the subject FCC has.
+  const subjectOf = (p: P) => String(normalizeSubjectArea(classifyDepartment(p.dept, null, p.designation).area || subjectFromDesignation(p.designation) || fccSubject.get(p.id) || "")
+    || `Not known (${deptName(p.dept)}${p.designation ? `, ${p.designation.replace(/\s*\([^)]*\)\s*$/, "")}` : ""})`);
   const subjectTable = (label: string, js: P[], es: P[]) => {
     const t = new Map<string, { j: number; e: number }>();
     for (const p of js) { const k = subjectOf(p); t.set(k, { j: (t.get(k)?.j ?? 0) + 1, e: t.get(k)?.e ?? 0 }); }
