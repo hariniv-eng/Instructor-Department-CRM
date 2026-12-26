@@ -42,7 +42,7 @@ const queryClient = new QueryClient();
 // by /access — see hooks/use-view-mode.ts). Any actual session user is
 // necessarily Admin now, since the backend's /auth/login rejects any other
 // role (see api-server/src/routes/auth.ts).
-const ADMIN_ONLY_PATHS = ['/darwin-breakdown', '/darwin-full-roster', '/teachos-breakdown', '/uploads', '/darwin-exit-details', '/training-stats', '/contribution', '/instructor-archive', '/exit-breakdown'];
+const ADMIN_ONLY_PATHS = ['/darwin-breakdown', '/darwin-full-roster', '/teachos-breakdown', '/uploads', '/darwin-exit-details', '/instructor-archive', '/exit-breakdown'];
 
 function FullscreenLoader() {
   return (

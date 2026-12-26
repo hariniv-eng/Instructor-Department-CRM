@@ -24,7 +24,8 @@ const ALL_NAV_ITEMS = [
 // on the backend).
 function navItemsForRole(role: AppUser['role'] | undefined) {
   if (role === 'admin') return ALL_NAV_ITEMS;
-  return ALL_NAV_ITEMS.filter((item) => item.href === '/' || item.href === '/instructors');
+  // Manager view also gets Training Stats (Training - LP / Readiness / Deployed - Readiness only) and Contribution, read-only (2026-12-26).
+  return ALL_NAV_ITEMS.filter((item) => ['/', '/instructors', '/training-stats', '/contribution'].includes(item.href));
 }
 
 function initials(fullName: string) {

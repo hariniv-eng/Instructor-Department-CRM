@@ -27,6 +27,12 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-26 -- Manager view: Contribution and Training Stats (LP / Readiness / Deployed - Readiness)
+
+- Manager view (no sign-in) now has Contribution and Training Stats in the sidebar. Training Stats shows only Training - LP, Training - Readiness and Deployed - Readiness; Demos, Taught in Class and Assessments stay admin-only.
+- Read-only for managers: Sync Now buttons and the Contribution joining-date edit show only for admins; the joining-date PUT and the sync routes stay admin-only on the server. `?refresh=1` (forced BigQuery refresh) is honoured only for a signed-in admin.
+- Files: `artifacts/api-server/src/routes/reports.ts` (the four GET reports made public), `artifacts/instructor-crm/src/App.tsx` (ADMIN_ONLY_PATHS), `components/app-shell.tsx`, `pages/training-stats.tsx`, `pages/contribution.tsx`. Needs Publish.
+
 ## 2026-12-23 -- New Capability Manager: Nishut Suman Mahunta
 
 - Added to `artifacts/api-server/src/data/validCapabilityManagers.ts`. TeachOS rows naming him are accepted as Capability Manager on the next sync; he also appears in the Capability Manager dropdowns. Needs Publish + Sync Now.

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, X } from 'lucide-react';
 import { PageIntro, EmptyState, QueryError, SkeletonBlock, TablePager, TableSearchInput, DownloadCsvButton, usePagedRows, formatKpi } from '@/components/ui-pieces';
 import { downloadCsv, slugify, toCsv } from '@/lib/csv';
+import { useAuth } from '@/hooks/use-auth';
 import { ALL_PRODUCTS, MultiSelectFilter } from './instructors';
 import { TaughtTrainingView } from './taught-training';
 import { DemoTrainingView } from './demo-training';
@@ -400,11 +401,17 @@ const TRAINING_VIEWS = [
   // NIAT (Deployed) instructors, next / current semester, subject-wise (deployed-readiness.tsx).
   { key: 'deployed', label: 'Deployed - Readiness' },
 ] as const;
+// Manager view (no sign-in, 2026-12-26, per request): only these three views; the rest stay admin-only.
+const MANAGER_TRAINING_VIEWS = new Set(['portal', 'readiness', 'deployed']);
+
 export default function TrainingStatsPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  const views = TRAINING_VIEWS.filter((v) => isAdmin || MANAGER_TRAINING_VIEWS.has(v.key));
   const [view, setView] = useState<'portal' | 'taught' | 'demos' | 'assessments' | 'readiness' | 'deployed'>('portal');
   return <div className="mx-auto max-w-[1600px]">
     <div data-testid="training-view-toggle" className="mb-4 inline-flex rounded-lg border border-border bg-card p-1 shadow-sm">
-      {TRAINING_VIEWS.map((v) => <button
+      {views.map((v) => <button
         key={v.key}
         type="button"
         data-testid={`button-training-view-${v.key}`}
@@ -417,6 +424,8 @@ export default function TrainingStatsPage() {
 }
 
 function LearningPortalStats() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin'; // Sync Now is admin-only (manager view reads the data, 2026-12-26)
   const queryClient = useQueryClient();
   const query = useTrainingStats();
   const data = query.data;
@@ -560,7 +569,7 @@ function LearningPortalStats() {
       description="Each instructor's OWN training/upskilling completion -- not their session-teaching activity, which the other tabs track. Scoped to Instructors and Mentors only, identified by Employee ID. Columns marked 'Mapping pending' don't have a confirmed real course match yet and show the same placeholder for everyone until that's resolved."
       action={<div className="flex items-center gap-2">
         <button type="button" data-testid="button-refresh-training-stats" onClick={refresh} className="inline-flex items-center gap-2 self-start rounded-lg border border-border bg-card px-3.5 py-2.5 text-[12px] font-bold text-foreground transition-colors hover:bg-secondary lg:self-auto"><RefreshCw size={14} /> Refresh</button>
-        <button type="button" data-testid="button-sync-training-status" onClick={syncNow} disabled={syncing} className="inline-flex items-center gap-2 self-start rounded-lg bg-primary px-3.5 py-2.5 text-[12px] font-bold text-primary-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-45 lg:self-auto">{syncing ? 'Syncing…' : 'Sync Now'}</button>
+        {isAdmin && <button type="button" data-testid="button-sync-training-status" onClick={syncNow} disabled={syncing} className="inline-flex items-center gap-2 self-start rounded-lg bg-primary px-3.5 py-2.5 text-[12px] font-bold text-primary-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-45 lg:self-auto">{syncing ? 'Syncing…' : 'Sync Now'}</button>}
       </div>}
     />
 

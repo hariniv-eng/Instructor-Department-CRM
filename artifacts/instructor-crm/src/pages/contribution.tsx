@@ -4,6 +4,7 @@ import { CalendarClock, Clock, Gauge, RefreshCw } from 'lucide-react';
 import { PageIntro, EmptyState, QueryError, SkeletonBlock, TopStat, TablePager, TableSearchInput, DownloadCsvButton, usePagedRows, formatKpi } from '@/components/ui-pieces';
 import { downloadCsv, toCsv } from '@/lib/csv';
 import { ALL_PRODUCTS } from './instructors';
+import { useAuth } from '@/hooks/use-auth';
 
 
 // "Contribution" (2026-09-24, per request): each instructor's actual
@@ -224,9 +225,11 @@ const todayIso = () => toIsoDay(new Date());
 // Date of joining cell (2026-10-14, per request): Darwin's date is plain text. For people Darwin has no date for (payroll-converted
 // instructors) it is a date box -- pick or type the date and it saves straight away; clearing the box removes it.
 function JoiningDateCell({ row, onSaved }: { row: ContributionRow; onSaved: () => void }) {
+  const { user } = useAuth();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const editable = (row.date_of_joining_source === null || row.date_of_joining_source === 'manual') && !!row.employee_id;
+  // Manager view (no sign-in, 2026-12-26) reads the table but cannot type joining dates -- that stays admin-only.
+  const editable = user?.role === 'admin' && (row.date_of_joining_source === null || row.date_of_joining_source === 'manual') && !!row.employee_id;
   if (!editable) return row.date_of_joining ? <span title={row.date_of_joining_source === 'archive' ? 'From the archived Darwin record' : row.date_of_joining_source === 'exit' ? 'From the Darwin exit data' : 'From Darwinbox'}>{formatDay(row.date_of_joining)}</span> : <span className="text-muted-foreground">—</span>;
   const save = async (value: string) => {
     setSaving(true);
@@ -249,6 +252,8 @@ function JoiningDateCell({ row, onSaved }: { row: ContributionRow; onSaved: () =
 }
 
 export default function ContributionPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin'; // Sync Now and joining-date edits are admin-only; manager view reads the table (2026-12-26)
   const queryClient = useQueryClient();
   // Opens on the last 30 days by default (2026-10-17, per request); "All time" is still one click away.
   const [dateFrom, setDateFrom] = useState(() => daysAgo(30));
@@ -361,7 +366,7 @@ export default function ContributionPage() {
       description="Actual session-teaching hours delivered by each instructor and mentor -- Lecture, Practice, and Other (exams and anything else) -- counting only sessions that actually ran (COMPLETED), not ones still scheduled."
       action={<div className="flex items-center gap-2">
         <button type="button" data-testid="button-refresh-contribution" onClick={refresh} className="inline-flex items-center gap-2 self-start rounded-lg border border-border bg-card px-3.5 py-2.5 text-[12px] font-bold text-foreground transition-colors hover:bg-secondary lg:self-auto"><RefreshCw size={14} /> Refresh</button>
-        <button type="button" data-testid="button-sync-contribution" onClick={syncNow} disabled={syncing} className="inline-flex items-center gap-2 self-start rounded-lg bg-primary px-3.5 py-2.5 text-[12px] font-bold text-primary-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-45 lg:self-auto">{syncing ? 'Syncing…' : 'Sync Now'}</button>
+        {isAdmin && <button type="button" data-testid="button-sync-contribution" onClick={syncNow} disabled={syncing} className="inline-flex items-center gap-2 self-start rounded-lg bg-primary px-3.5 py-2.5 text-[12px] font-bold text-primary-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-45 lg:self-auto">{syncing ? 'Syncing…' : 'Sync Now'}</button>}
       </div>}
     />
 

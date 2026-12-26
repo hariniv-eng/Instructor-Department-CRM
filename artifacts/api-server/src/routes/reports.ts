@@ -38,6 +38,7 @@ const isConfirmedDespiteFullRoster = isPinnedConfirmedInstructor;
 // team from the start.
 const NOT_DEPARTMENT_CLASSIFICATIONS = new Set(["excluded_other_department", "excluded_non_department_team", "iit_kharagpur_team", "other_department_manual"]);
 
+import { getSessionUser, SESSION_COOKIE_NAME } from "../lib/auth";
 const router: IRouter = Router();
 
 type InstructorRow = typeof instructorsTable.$inferSelect;
@@ -1488,7 +1489,12 @@ function resolveJoining(p: typeof instructorsTable.$inferSelect, lookups: Awaite
   return { date: null, source: null };
 }
 
-router.get("/reports/training-stats", requireAuth, requireRole("admin"), async (_req, res) => {
+// Manager view (2026-12-26, per request: "share the Contribution table and Training - LP / Training - Readiness / Deployed - Readiness with
+// the manager access too"): these four GET reports are public like the Overview / Instructors data. Their write routes stay admin-only, and
+// a forced refresh of the BigQuery caches (?refresh=1) is honoured only for a signed-in admin.
+const viewerIsAdmin = async (req: { cookies?: Record<string, string> }) => (await getSessionUser(req.cookies?.[SESSION_COOKIE_NAME]).catch(() => null))?.role === "admin";
+
+router.get("/reports/training-stats", async (_req, res) => {
   const allRows = await db.select().from(instructorsTable);
   const deptIds = departmentIdsOf(allRows); // Instructor department only (2026-11-17), as Contribution
   const people = allRows
@@ -1787,12 +1793,12 @@ router.get("/reports/topin-assessments", requireAuth, requireRole("admin"), asyn
 // in-training demo score, AI assessment score, Top-N (topin Daily + Weekly exams of their subject), completion over every lecture of
 // their subject's lecture lists, a colour per score and overall. Read live (connectors/trainingReadiness.ts, cached 10 minutes;
 // ?refresh=1 reads again). Show only.
-router.get("/reports/training-readiness", requireAuth, requireRole("admin"), async (req, res) => {
+router.get("/reports/training-readiness", async (req, res) => {
   const allRows = await db.select().from(instructorsTable);
   const deptIds = departmentIdsOf(allRows);
   const people = allRows.filter((r) => r.inTeachos && r.teachosUserId && deptIds.has(r.id) && (isConfirmedDespiteFullRoster(r) || !TRAINING_STATS_EXCLUDED_CLASSIFICATIONS.has(r.classification ?? "")) && productOf(r) === "NIAT (Training)");
   const deployedByUid = new Map((await db.select({ uid: instructorContributionTable.instructorUserId, d: instructorContributionTable.deploymentDate }).from(instructorContributionTable)).map((c) => [normUid(c.uid), c.d]));
-  const force = req.query.refresh === "1";
+  const force = req.query.refresh === "1" && (await viewerIsAdmin(req));
   let evs: Awaited<ReturnType<typeof fetchReadinessEvaluations>>, topin: Awaited<ReturnType<typeof fetchTopinAssessments>>, lp: Awaited<ReturnType<typeof fetchRecentLpActivity>>, lpApt: Awaited<ReturnType<typeof fetchLpAptitudeScores>>, lpSubj: Awaited<ReturnType<typeof fetchLpSubjectAssessments>>;
   try {
     [evs, topin, lp, lpApt, lpSubj] = await Promise.all([fetchReadinessEvaluations(force), fetchTopinAssessments(force), fetchRecentLpActivity(force), fetchLpAptitudeScores(force), fetchLpSubjectAssessments(force)]);
@@ -1841,12 +1847,12 @@ router.get("/reports/training-readiness", requireAuth, requireRole("admin"), asy
 // batch x subject, scored with the Training - Readiness rules on the next semester's (and the current semester's) lectures and topin
 // exams. Subjects = what they teach that batch now + any other subject with next-semester demos / AI / topin. connectors/deployedReadiness.ts.
 // Show only; ?refresh=1 reads again.
-router.get("/reports/deployed-readiness", requireAuth, requireRole("admin"), async (req, res) => {
+router.get("/reports/deployed-readiness", async (req, res) => {
   const allRows = await db.select().from(instructorsTable);
   const deptIds = departmentIdsOf(allRows);
   const people = allRows.filter((r) => r.teachosUserId && deptIds.has(r.id) && productOf(r) === "NIAT (Deployed)");
   try {
-    const { rows, fetchedAt } = await buildDeployedReadiness(people, req.query.refresh === "1");
+    const { rows, fetchedAt } = await buildDeployedReadiness(people, req.query.refresh === "1" && (await viewerIsAdmin(req)));
     res.json({ rows, thresholds: READINESS_THRESHOLDS, lecture_days: LECTURE_DAYS, lecture_days_fallback: LECTURE_DAYS_FALLBACK, cohort_semesters: DEPLOYED_COHORT_SEMESTERS, fetched_at: fetchedAt });
   } catch (err) {
     res.status(502).json({ error: `Demo / assessment / session data is not readable right now: ${(err as Error).message.slice(0, 200)}` });
@@ -1891,7 +1897,7 @@ router.put("/reports/instructor-contribution/joining-date", requireAuth, require
 // hours and session counts are totalled from the per-day table (instructorContributionDailyTable) for that inclusive
 // range; with no range it is the all-time aggregate as before. Batches and NIAT cohort stay all-time / last-30-days.
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-router.get("/reports/instructor-contribution", requireAuth, requireRole("admin"), async (req, res) => {
+router.get("/reports/instructor-contribution", async (req, res) => {
   const fromParam = typeof req.query.from === "string" && ISO_DAY.test(req.query.from) ? req.query.from : null;
   const toParam = typeof req.query.to === "string" && ISO_DAY.test(req.query.to) ? req.query.to : null;
   const ranged = !!(fromParam || toParam);
