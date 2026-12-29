@@ -8,7 +8,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { BigQuery } from "@google-cloud/bigquery";
-import { db, instructorsTable, employeeIdAliasesTable } from "@workspace/db";
+import { desc, gte } from "drizzle-orm";
+import { db, instructorsTable, employeeIdAliasesTable, uploadsTable } from "@workspace/db";
 import { config } from "./config";
 
 const plain = (v: unknown): string => (v && typeof v === "object" && "value" in (v as object) ? String((v as { value: unknown }).value) : v == null ? "" : String(v));
@@ -79,9 +80,14 @@ async function main() {
       detail = [old ? `old ID ${old} not in TeachOS either` : "", hint.length ? `same-name TeachOS row (HINT, confirm): employee id ${hint.map((r) => plain(r.e) || "blank").join("/")}, status ${st(hint)}` : ""].filter(Boolean).join("; ") || "-";
     }
     tally.set(verdict, (tally.get(verdict) ?? 0) + 1);
-    console.log(`${emp || "-"} | ${p.fullName} | ${p.classification ?? "-"} | ${verdict} | ${detail}`);
+    console.log(`${emp || "-"} | ${p.fullName} | joined ${p.dateOfJoining ?? "-"} | ${p.classification ?? "-"} | ${verdict} | ${detail}`);
   }
   console.log("\nSummary:"); for (const [k, n] of [...tally].sort((a, b) => b[1] - a[1])) console.log(`   ${n} -- ${k}`);
+  // When FCC last read TeachOS (2026-12-29): someone TeachOS already has, still on the Give list, means FCC has not read TeachOS since
+  // their account was made -- or the TeachOS row carries a different / no employee ID.
+  const ups = await db.select().from(uploadsTable).where(gte(uploadsTable.uploadedAt, new Date(Date.now() - 7 * 86400000))).orderBy(desc(uploadsTable.uploadedAt));
+  console.log("\nTeachOS reads by FCC, last 7 days (IST):");
+  for (const u of ups.filter((x) => /teachos/i.test(`${x.source} ${x.filename ?? ""}`)).slice(0, 12)) console.log(`   ${new Date(u.uploadedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} | ${u.source} | rows ${u.rowCount}`);
   process.exit(0);
 }
 main().catch((e) => { console.error(e); process.exit(1); });
