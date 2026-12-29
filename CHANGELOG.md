@@ -27,6 +27,11 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-29 -- TeachOS sync: employee ID first -- old record folded into a new employee ID
+
+- When a TeachOS row's employee ID belongs to a Darwin record with no TeachOS account, and the row's TeachOS account sits on a different, non-Darwin record (the person's old record -- e.g. the 7 payroll instructors given new NW0008xxx Darwin IDs on 12 Dec 2026), the sync joins them: the old record keeps the TeachOS account and history, takes the new employee ID and the new Darwin fields; the new record and its archive row are removed; the old ID, original joining date and old values go to employee_id_aliases; the join is logged ("Record joined (new employee ID)"). By employee ID + TeachOS account only.
+- `artifacts/api-server/src/lib/reconcile.ts` (`foldOldRecordIntoNewId`, called in `reconcileTeachos`). Needs Publish, then Sync Now.
+
 ## 2026-12-29 -- Life cycle: semester breaks told apart from call-backs
 
 - A break of more than 30 days with no sessions is checked against the instructor's campus (all instructors, lecture + practice): if the campus ran at under a quarter of its usual daily rate (the 30 days before) during the break, it is a "Semester break"; if the campus kept running, it shows as "No sessions -- campus kept running" (e.g. called back to training or between assignments), with the campus's sessions and instructors in that period. The final "no sessions since" period says whether the campus is still running.

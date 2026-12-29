@@ -5,7 +5,7 @@
 // behavior stays identical regardless of where the rows came from.
 
 import { and, eq } from "drizzle-orm";
-import { instructorsTable, darwinboxExitsTable, teachosIdReferenceTable, uploadsTable, darwinboxFullRosterTable, darwinboxActiveTable, employeeIdAliasesTable } from "@workspace/db";
+import { instructorsTable, darwinboxExitsTable, teachosIdReferenceTable, uploadsTable, darwinboxFullRosterTable, darwinboxActiveTable, employeeIdAliasesTable, instructorArchiveTable, instructorMovementsTable, instructorManualJoiningTable } from "@workspace/db";
 import { sdb as db, inSavepoint } from "./syncContext";
 import { NEEDS_REVIEW_TEACHOS_ONLY, TEACHOS_ONLY_UNREVIEWED } from "../data/classificationOverrides";
 import { hasConfirmedInstructorDesignation, EXCLUDED_EMPLOYEES, type ExcludedOverride, OTHER_DEPARTMENT_EMPLOYEES, type OtherDepartmentOverride } from "../data/classificationOverrides";
@@ -544,6 +544,44 @@ export async function reconcileDarwin(rows: SheetRow[]) {
   return { new: newCount, matched: matchedCount, total_rows: rows.length };
 }
 
+// EMPLOYEE ID FIRST (2026-12-29, per request: "if TeachOS now carries a new employee ID, that ID has to be mapped to its Darwin account,
+// whether or not an old record exists"). When a TeachOS row's employee ID belongs to a Darwin record that has no TeachOS account, while
+// the row's TeachOS account sits on a DIFFERENT, non-Darwin record (the person's old record -- e.g. a payroll instructor who has since
+// been given a new Darwin ID), the two records are one person: the old record is folded into the new ID. The old record is kept (it holds
+// the TeachOS account and all teaching history), takes the new employee ID and the Darwin fields of the new record, and the new record
+// (and its archive row) is removed. The old ID, the original joining date and the old values are saved in employee_id_aliases, and the
+// join is logged. By employee ID + TeachOS account only -- never by name.
+const DARWIN_FIELDS = ["orgEmail", "mobile", "dateOfJoining", "department", "subDepartment", "designation", "directManager", "workLocation", "workspace",
+  "gender", "currentState", "currentCity", "darwinEmployeeStatus", "inDarwin", "inDarwinFullRoster", "deptBucket", "deptArea"] as const;
+type Person = typeof instructorsTable.$inferSelect;
+async function foldOldRecordIntoNewId(oldRec: Person, darwinRec: Person, people: Person[]) {
+  const newId = darwinRec.employeeId!, oldId = oldRec.employeeId;
+  const [oldArchive] = oldId ? await db.select().from(instructorArchiveTable).where(eq(instructorArchiveTable.employeeId, oldId)) : [];
+  const nxtwaveJoining = oldRec.dateOfJoining ?? oldArchive?.dateOfJoining ?? null;
+  const previousValues: Record<string, string | null> = {};
+  for (const f of ["fullName", "gender", "designation", "department", "deptArea", "directManager", "workLocation", "workspace", "orgEmail"] as const)
+    previousValues[f] = (oldArchive ?? oldRec)[f] == null ? null : String((oldArchive ?? oldRec)[f]);
+  const patch: Record<string, unknown> = { employeeId: newId };
+  for (const f of DARWIN_FIELDS) patch[f] = darwinRec[f];
+  await db.delete(instructorArchiveTable).where(eq(instructorArchiveTable.employeeId, newId));
+  if (oldArchive) await db.update(instructorArchiveTable).set({ employeeId: newId }).where(eq(instructorArchiveTable.id, oldArchive.id));
+  await db.delete(instructorsTable).where(eq(instructorsTable.id, darwinRec.id));
+  await db.update(instructorsTable).set(patch).where(eq(instructorsTable.id, oldRec.id));
+  if (oldId) {
+    await db.update(instructorMovementsTable).set({ employeeId: newId }).where(eq(instructorMovementsTable.employeeId, oldId));
+    const [hasNewManual] = await db.select().from(instructorManualJoiningTable).where(eq(instructorManualJoiningTable.employeeId, newId));
+    if (!hasNewManual) await db.update(instructorManualJoiningTable).set({ employeeId: newId }).where(eq(instructorManualJoiningTable.employeeId, oldId));
+    // A person merged before (old ID already an alias target) keeps one chain: earlier aliases now point at the new ID.
+    await db.update(employeeIdAliasesTable).set({ employeeId: newId }).where(eq(employeeIdAliasesTable.employeeId, oldId));
+    await db.insert(employeeIdAliasesTable).values({ employeeId: newId, previousEmployeeId: oldId, nxtwaveJoiningDate: nxtwaveJoining, previousValues,
+      note: "joined by the TeachOS sync: TeachOS moved this account to the new employee ID" }).onConflictDoNothing();
+  }
+  await db.insert(uploadsTable).values({ source: "Record joined (new employee ID)", filename: `${newId}: TeachOS account moved from ${oldId ?? `record ${oldRec.id}`}; old record folded into ${newId}`, rowCount: 0 });
+  Object.assign(oldRec, patch);
+  const i = people.findIndex((p) => p.id === darwinRec.id);
+  if (i >= 0) people.splice(i, 1);
+}
+
 export async function reconcileTeachos(rows: SheetRow[]) {
   let newCount = 0;
   let matchedCount = 0;
@@ -593,6 +631,16 @@ export async function reconcileTeachos(rows: SheetRow[]) {
     // employee_id inline.
     const rowEmployeeId = currentId(cell(item, "Employee Id", "employee_id"));
     const bridgedEmployeeId = currentId(teachosUserId ? bridgeByTeachosId.get(teachosUserId) : undefined);
+    // Employee ID first (2026-12-29): the row's employee ID has its own Darwin record without TeachOS, and the row's TeachOS account sits on
+    // an older non-Darwin record -> fold the old record into the new ID (foldOldRecordIntoNewId above), so the TeachOS account maps to it.
+    if (teachosUserId && rowEmployeeId) {
+      const acctRec = people.find((p) => p.teachosUserId === teachosUserId);
+      const empRec = people.find((p) => (p.employeeId ?? "").toUpperCase() === rowEmployeeId.trim().toUpperCase());
+      if (acctRec && empRec && acctRec.id !== empRec.id && empRec.inDarwin && !empRec.teachosUserId && !acctRec.inDarwin) {
+        try { await inSavepoint(() => foldOldRecordIntoNewId(acctRec, empRec, people)); }
+        catch (err) { console.warn(`[reconcile] could not join ${acctRec.employeeId ?? acctRec.id} into ${empRec.employeeId}:`, (err as Error).message); }
+      }
+    }
     // TeachOS account first (2026-11-09), then employee ID -- never the name.
     const match = (teachosUserId ? people.find((p) => p.teachosUserId === teachosUserId) : undefined) ?? findMatch(people, fullName, rowEmployeeId ?? bridgedEmployeeId);
     const institute = cell(item, "institute_name", "Institute Name");
