@@ -1,6 +1,7 @@
 // Instructor journey (2026-12-29, per request: "the life cycle of an instructor from joining to today -- training period, first session,
 // first college, sessions there, how long at each university, subjects delivered, called back to the Training Institute"). Built from
-// TeachOS's session schedule (COMPLETED sessions only) for ONE instructor, by TeachOS user id:
+// TeachOS's session schedule (COMPLETED sessions only) for ONE instructor, by TeachOS user id. Only LECTURE and PRACTICE sessions count
+// (2026-12-29, per request): exams and other session types are left out of the stints, session counts and courses.
 //   * one STINT per run of consecutive teaching days at the same campus (the campus with most sessions that day); a new stint starts
 //     when the campus changes or after a break of more than GAP_DAYS with no sessions;
 //   * TRAINING = joining date to the day before the first session (and any stint at the Training Institute);
@@ -47,6 +48,7 @@ async function fetchDays(uid: string): Promise<DayRow[]> {
                    IFNULL(learning_portal_course_title, '') AS course, UPPER(IFNULL(session_type, '')) AS st, COUNT(DISTINCT session_id) AS n
             FROM \`${ds}.${SESSION_SCHEDULE_TABLE}\`
             WHERE REPLACE(LOWER(instructor_user_id), '-', '') = @uid AND UPPER(session_status) = 'COMPLETED' AND session_start_datetime IS NOT NULL
+              AND UPPER(session_type) IN ('LECTURE', 'PRACTICE')
             GROUP BY 1, 2, 3, 4, 5 ORDER BY 1`,
     params: { uid: uid.replace(/-/g, "").toLowerCase() },
   }), QUERY_TIMEOUT_MS);

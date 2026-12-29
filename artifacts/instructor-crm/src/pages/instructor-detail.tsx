@@ -451,7 +451,7 @@ function LifecycleCard({ profile }: { profile: InstructorProfile }) {
   return <section className={CARD} data-testid="card-lifecycle">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h2 className="text-[15px] font-extrabold">Life cycle</h2>
-      <span className="text-[11px] text-[#5A6B80]">Joining to today · from Darwin, TeachOS sessions and the learning portal</span>
+      <span className="text-[11px] text-[#5A6B80]">Joining to today · lecture and practice sessions only (exams and other sessions not counted)</span>
     </div>
     <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-5">
       <MiniTile label="Joined" value={formatDate(profile.date_of_joining) ?? '—'} />
@@ -473,7 +473,7 @@ function LifecycleCard({ profile }: { profile: InstructorProfile }) {
               <span className="text-[13px] font-bold text-foreground">{x.campus ?? (x.kind === 'gap' ? 'Between assignments' : '—')}</span>
               <span className="font-mono-ui text-[11px] tabular-nums text-[#5A6B80]">{formatDate(x.from)} – {x.to ? formatDate(x.to) : 'today'} · {daysLabel(x.days)}</span>
             </div>
-            {x.sessions > 0 && <p className="mt-0.5 text-[11px] text-[#5A6B80]">{x.sessions} sessions ({x.lectures} lectures, {x.practice} practice) on {x.teaching_days} days</p>}
+            {x.sessions > 0 && <p className="mt-0.5 text-[11px] text-[#5A6B80]">{x.sessions} sessions ({x.lectures} lecture, {x.practice} practice) on {x.teaching_days} days</p>}
             {x.note && <p className="mt-0.5 text-[11px] text-[#5A6B80]">{x.note}</p>}
             {x.courses.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{x.courses.map((c) => <span key={c.title} className="rounded-full bg-card px-2 py-0.5 text-[10px] font-semibold text-foreground shadow-[0_1px_2px_rgba(14,26,43,0.08)]">{c.title} · {c.sessions}</span>)}</div>}
           </div>

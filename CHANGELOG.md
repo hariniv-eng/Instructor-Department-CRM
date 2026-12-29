@@ -30,7 +30,7 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 ## 2026-12-29 -- Life cycle: campus-by-campus journey, courses delivered, upskilling
 
 - The Life cycle card now shows, in one place: joined, training time before the first class, first class and first campus; the JOURNEY -- training, each campus stint (dates, how long, sessions with lectures / practice, courses taught there), breaks of more than 30 days with no sessions (e.g. called back to the Training Institute), and "no sessions since" with today's TeachOS campus; every COURSE delivered with sessions and dates; UPSKILLING -- learning-portal completion % of every course started or finished; the other dated events behind a toggle.
-- Journey is built from TeachOS's session schedule (COMPLETED sessions) for the one instructor, cached 6 hours: `artifacts/api-server/src/lib/connectors/instructorJourney.ts`; returned as `journey` by `/reports/instructor-profile/:id`; drawn in `instructor-detail.tsx` (`LifecycleCard`). Needs Publish.
+- Journey is built from TeachOS's session schedule (COMPLETED LECTURE and PRACTICE sessions only -- exams and other types are not counted) for the one instructor, cached 6 hours: `artifacts/api-server/src/lib/connectors/instructorJourney.ts`; returned as `journey` by `/reports/instructor-profile/:id`; drawn in `instructor-detail.tsx` (`LifecycleCard`). Needs Publish.
 
 ## 2026-12-29 -- Instructor profile: Life cycle timeline
 
