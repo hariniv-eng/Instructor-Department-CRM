@@ -27,6 +27,12 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-29 -- Life cycle: semester breaks told apart from call-backs
+
+- A break of more than 30 days with no sessions is checked against the instructor's campus (all instructors, lecture + practice): if the campus ran at under a quarter of its usual daily rate (the 30 days before) during the break, it is a "Semester break"; if the campus kept running, it shows as "No sessions -- campus kept running" (e.g. called back to training or between assignments), with the campus's sessions and instructors in that period. The final "no sessions since" period says whether the campus is still running.
+- Moving to a DIFFERENT campus after more than 7 days without sessions is always an "In training institute" period at the Training Institute (no campus check). The semester-break check applies only when the instructor returns to the SAME campus.
+- `artifacts/api-server/src/lib/connectors/instructorJourney.ts` (`campusActivity`), `instructor-detail.tsx` (new "Semester break" style). Needs Publish.
+
 ## 2026-12-29 -- Life cycle: campus-by-campus journey, courses delivered, upskilling
 
 - The Life cycle card now shows, in one place: joined, training time before the first class, first class and first campus; the JOURNEY -- training, each campus stint (dates, how long, sessions with lectures / practice, courses taught there), breaks of more than 30 days with no sessions (e.g. called back to the Training Institute), and "no sessions since" with today's TeachOS campus; every COURSE delivered with sessions and dates; UPSKILLING -- learning-portal completion % of every course started or finished; the other dated events behind a toggle.

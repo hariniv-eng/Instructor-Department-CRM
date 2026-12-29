@@ -32,7 +32,7 @@ type InstructorProfile = {
   training_days: number | null;
   // Campus-by-campus journey from TeachOS sessions (2026-12-29).
   journey?: {
-    periods: { kind: 'training' | 'campus' | 'gap' | 'since'; campus: string | null; from: string; to: string | null; days: number; teaching_days: number; sessions: number; lectures: number; practice: number; courses: { title: string; sessions: number }[]; note?: string }[];
+    periods: { kind: 'training' | 'campus' | 'gap' | 'break' | 'callback' | 'since'; campus: string | null; from: string; to: string | null; days: number; teaching_days: number; sessions: number; lectures: number; practice: number; courses: { title: string; sessions: number }[]; note?: string }[];
     first_session: string | null; last_session: string | null;
     campuses: { campus: string; from: string; to: string; sessions: number }[];
     courses: { title: string; sessions: number; from: string; to: string }[];
@@ -426,7 +426,9 @@ const LIFE_KIND: Record<string, { label: string; dot: string }> = {
 const PERIOD_STYLE: Record<string, { label: string; bar: string; chip: string }> = {
   training: { label: 'Training', bar: 'bg-[#d9a441]', chip: 'bg-[#fbf1dc] text-[#8a6212]' },
   campus: { label: 'Deployed', bar: 'bg-[#256e65]', chip: 'bg-[#e6f2f0] text-[#256e65]' },
-  gap: { label: 'No sessions', bar: 'bg-[#b8c2cf]', chip: 'bg-[#F0F2F5] text-[#5A6B80]' },
+  gap: { label: 'No sessions -- campus kept running', bar: 'bg-[#c9837a]', chip: 'bg-[#FDECE7] text-[#9b4434]' },
+  callback: { label: 'In training institute', bar: 'bg-[#c9837a]', chip: 'bg-[#FDECE7] text-[#9b4434]' },
+  break: { label: 'Semester break', bar: 'bg-[#8fb3e8]', chip: 'bg-[#EAF1FC] text-[#2B59C3]' },
   since: { label: 'No sessions', bar: 'bg-[#b8c2cf]', chip: 'bg-[#F0F2F5] text-[#5A6B80]' },
 };
 const daysLabel = (n: number) => (n >= 60 ? `${Math.round(n / 30.4)} months` : `${n} day${n === 1 ? '' : 's'}`);
@@ -470,7 +472,7 @@ function LifecycleCard({ profile }: { profile: InstructorProfile }) {
           <div className="min-w-0 flex-1 rounded-lg bg-[#F5F7FA] px-3 py-2">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${st.chip}`}>{st.label}</span>
-              <span className="text-[13px] font-bold text-foreground">{x.campus ?? (x.kind === 'gap' ? 'Between assignments' : '—')}</span>
+              <span className="text-[13px] font-bold text-foreground">{x.campus ?? (x.kind === 'gap' || x.kind === 'callback' ? 'Between campuses' : '—')}</span>
               <span className="font-mono-ui text-[11px] tabular-nums text-[#5A6B80]">{formatDate(x.from)} – {x.to ? formatDate(x.to) : 'today'} · {daysLabel(x.days)}</span>
             </div>
             {x.sessions > 0 && <p className="mt-0.5 text-[11px] text-[#5A6B80]">{x.sessions} sessions ({x.lectures} lecture, {x.practice} practice) on {x.teaching_days} days</p>}

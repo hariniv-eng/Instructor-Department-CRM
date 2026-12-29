@@ -14,13 +14,16 @@ import { runWithHardTimeout } from "./timeout";
 import { SESSION_SCHEDULE_TABLE } from "./instructorContribution";
 
 export const GAP_DAYS = 30;
+// A move to a DIFFERENT campus after more than this many days without sessions is a call-back (2026-12-29, per request: "taking sessions
+// at one university, a gap of a few days or months, then moved on to another university -- that is a call-back").
+export const CALLBACK_MIN_DAYS = 7;
 const CACHE_MS = 6 * 60 * 60 * 1000;
 const QUERY_TIMEOUT_MS = 60000;
 const plain = (v: unknown): string => (v && typeof v === "object" && "value" in (v as object) ? String((v as { value: unknown }).value) : v == null ? "" : String(v));
 
 type DayRow = { d: string; inst: string; type: string; course: string; sessionType: string; n: number };
 export type JourneyPeriod = {
-  kind: "training" | "campus" | "gap" | "since";
+  kind: "training" | "campus" | "gap" | "break" | "callback" | "since";
   campus: string | null;
   from: string;
   to: string | null; // null = up to today
@@ -31,19 +34,44 @@ export type JourneyPeriod = {
   practice: number;
   courses: { title: string; sessions: number }[];
   note?: string;
+  // For a period with no sessions: what the campus the instructor was at did meanwhile (all instructors, lecture + practice).
+  campus_check?: { campus: string; sessions_in_period: number; instructors_in_period: number; per_day_before: number; per_day_in_period: number };
 };
 export type Journey = { periods: JourneyPeriod[]; first_session: string | null; last_session: string | null; campuses: { campus: string; from: string; to: string; sessions: number }[]; courses: { title: string; sessions: number; from: string; to: string }[]; fetched_at: string; error?: string };
 
 const cache = new Map<string, { at: number; rows: DayRow[] }>();
+const campusCache = new Map<string, { at: number; v: { before: number; inPeriod: number; instructors: number } }>();
+const bqClient = () => (config.BIGQUERY_CREDENTIALS_JSON
+  ? new BigQuery({ projectId: config.BIGQUERY_PROJECT_ID, credentials: JSON.parse(config.BIGQUERY_CREDENTIALS_JSON) })
+  : new BigQuery({ projectId: config.BIGQUERY_PROJECT_ID }));
+
+// Semester break or not (2026-12-29, per request: "if there are no sessions for a few days or a month, consider it a semester break -- and
+// check the other instructors of the same university for the same gap"): completed lecture + practice sessions at the campus, by ALL
+// instructors, in the 30 days before the break and during it.
+async function campusActivity(campus: string, from: string, to: string): Promise<{ before: number; inPeriod: number; instructors: number }> {
+  const key = `${campus}|${from}|${to}`, hit = campusCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.v;
+  const ds = `${config.BIGQUERY_PROJECT_ID}.${config.BIGQUERY_DATASET}`;
+  const [rows] = await runWithHardTimeout(() => bqClient().query({
+    query: `SELECT COUNTIF(d < DATE(@from)) AS before_n, COUNTIF(d >= DATE(@from)) AS in_n,
+                   COUNT(DISTINCT IF(d >= DATE(@from), uid, NULL)) AS in_instructors
+            FROM (SELECT DISTINCT session_id, DATE(session_start_datetime) AS d, instructor_user_id AS uid
+                  FROM \`${ds}.${SESSION_SCHEDULE_TABLE}\`
+                  WHERE institute_name = @campus AND UPPER(session_status) = 'COMPLETED' AND UPPER(session_type) IN ('LECTURE', 'PRACTICE')
+                    AND DATE(session_start_datetime) BETWEEN DATE_SUB(DATE(@from), INTERVAL 30 DAY) AND DATE(@to))`,
+    params: { campus, from, to },
+  }), QUERY_TIMEOUT_MS);
+  const r0 = (rows as Record<string, unknown>[])[0] ?? {};
+  const v = { before: Number(plain(r0.before_n)) || 0, inPeriod: Number(plain(r0.in_n)) || 0, instructors: Number(plain(r0.in_instructors)) || 0 };
+  campusCache.set(key, { at: Date.now(), v });
+  return v;
+}
 
 async function fetchDays(uid: string): Promise<DayRow[]> {
   const hit = cache.get(uid);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.rows;
-  const bq = config.BIGQUERY_CREDENTIALS_JSON
-    ? new BigQuery({ projectId: config.BIGQUERY_PROJECT_ID, credentials: JSON.parse(config.BIGQUERY_CREDENTIALS_JSON) })
-    : new BigQuery({ projectId: config.BIGQUERY_PROJECT_ID });
   const ds = `${config.BIGQUERY_PROJECT_ID}.${config.BIGQUERY_DATASET}`;
-  const [rows] = await runWithHardTimeout(() => bq.query({
+  const [rows] = await runWithHardTimeout(() => bqClient().query({
     query: `SELECT CAST(DATE(session_start_datetime) AS STRING) AS d, IFNULL(institute_name, '') AS inst, IFNULL(institute_type, '') AS itype,
                    IFNULL(learning_portal_course_title, '') AS course, UPPER(IFNULL(session_type, '')) AS st, COUNT(DISTINCT session_id) AS n
             FROM \`${ds}.${SESSION_SCHEDULE_TABLE}\`
@@ -102,7 +130,9 @@ export async function buildInstructorJourney(uid: string | null, joining: string
   stints.forEach((s, i) => {
     if (i > 0) {
       const prev = stints[i - 1], gap = dayDiff(prev.to, s.from) - 1;
-      if (gap > GAP_DAYS) periods.push(blank("gap", addDays(prev.to, 1), addDays(s.from, -1), null, `No sessions for ${gap} days (e.g. called back to training or between assignments)`));
+      if (s.campus !== prev.campus && gap > CALLBACK_MIN_DAYS)
+        periods.push(blank("callback", addDays(prev.to, 1), addDays(s.from, -1), "Training Institute", `Back at the Training Institute: no sessions for ${gap} days between ${prev.campus} and ${s.campus}`));
+      else if (s.campus === prev.campus && gap > GAP_DAYS) { const g = blank("gap", addDays(prev.to, 1), addDays(s.from, -1), prev.campus, ""); (g as JourneyPeriod & { _sameAfter?: boolean })._sameAfter = true; periods.push(g); }
     }
     periods.push(periodOf(s));
   });
@@ -110,6 +140,32 @@ export async function buildInstructorJourney(uid: string | null, joining: string
   if (last && dayDiff(last, today) > GAP_DAYS) {
     const nowCampus = currentCampuses.join(", ") || null;
     periods.push(blank("since", addDays(last, 1), null, nowCampus, `No sessions since ${last}${nowCampus ? ` -- TeachOS campus now: ${nowCampus}` : ""}${nowCampus && isTrainingCampus(nowCampus) ? " (back at the Training Institute)" : ""}`));
+  }
+  // Each period with no sessions: did the campus pause too (semester break) or keep running without this instructor?
+  // Semester break = the campus ran at less than a quarter of its usual daily rate (the 30 days before) during the period.
+  for (const g of periods.filter((x) => x.kind === "gap" || x.kind === "since")) {
+    const campus = g.kind === "gap" ? g.campus : (stints.length ? stints[stints.length - 1].campus : null);
+    const sameAfter = (g as JourneyPeriod & { _sameAfter?: boolean })._sameAfter;
+    delete (g as JourneyPeriod & { _sameAfter?: boolean })._sameAfter;
+    const gapDays = dayDiff(g.from, g.to ?? today) + 1;
+    if (!campus || isTrainingCampus(campus) || campus.startsWith("(")) { if (g.kind === "gap") g.note = `No sessions for ${gapDays} days`; continue; }
+    try {
+      const a = await campusActivity(campus, g.from, g.to ?? today);
+      const perBefore = Math.round((a.before / 30) * 10) / 10, perIn = Math.round((a.inPeriod / gapDays) * 10) / 10;
+      g.campus_check = { campus, sessions_in_period: a.inPeriod, instructors_in_period: a.instructors, per_day_before: perBefore, per_day_in_period: perIn };
+      const campusPaused = perBefore > 0 && perIn < perBefore * 0.25;
+      if (g.kind === "gap") {
+        g.kind = campusPaused ? "break" : "gap";
+        g.campus = campusPaused ? campus : null;
+        g.note = campusPaused
+          ? `Semester break -- ${campus} also paused (${a.inPeriod} sessions by ${a.instructors} instructors in ${gapDays} days, against about ${perBefore} a day before)${sameAfter ? "; back at the same campus for the next semester" : ""}`
+          : `No sessions for ${gapDays} days while ${campus} kept running (${a.inPeriod} sessions by ${a.instructors} instructors) -- e.g. called back to training or between assignments`;
+      } else {
+        g.note = `${g.note ?? ""}${campusPaused ? ` -- ${campus} has also paused (likely a semester break)` : ` -- ${campus} is still running (${a.inPeriod} sessions by ${a.instructors} instructors since then)`}`;
+      }
+    } catch (err) {
+      if (g.kind === "gap") g.note = `No sessions for ${gapDays} days (campus check not available: ${(err as Error).message.slice(0, 80)})`;
+    }
   }
   // Campus and course summaries.
   const camp = new Map<string, { campus: string; from: string; to: string; sessions: number }>();
