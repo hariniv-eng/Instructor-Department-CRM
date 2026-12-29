@@ -454,9 +454,9 @@ function LifecycleCard({ profile }: { profile: InstructorProfile }) {
       <span className="text-[11px] text-[#5A6B80]">Joining to today · from Darwin, TeachOS sessions and the learning portal</span>
     </div>
     <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-5">
-      <MiniTile label="Joined" value={profile.date_of_joining ? formatDate(profile.date_of_joining) : '—'} />
+      <MiniTile label="Joined" value={formatDate(profile.date_of_joining) ?? '—'} />
       <MiniTile label="Training before first class" value={profile.training_days != null ? daysLabel(profile.training_days) : '—'} />
-      <MiniTile label="First class" value={j?.first_session ? formatDate(j.first_session) : '—'} />
+      <MiniTile label="First class" value={formatDate(j?.first_session) ?? '—'} />
       <MiniTile label="First campus" value={firstCampus?.campus ?? '—'} />
       <MiniTile label="Campuses · courses" value={`${j?.campuses.filter((c) => !/training/i.test(c.campus)).length ?? 0} · ${j?.courses.length ?? 0}`} />
     </div>
