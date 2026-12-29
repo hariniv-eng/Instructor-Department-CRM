@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
-import { db, employeeIdAliasesTable, instructorsTable, instructorArchiveTable, darwinboxActiveTable, darwinboxFullRosterTable, darwinboxExitsTable, instructorTrainingStatusTable, instructorTaughtCourseTable, instructorDemoCourseTable, exitCardSnapshotTable, instructorContributionTable, instructorContributionDailyTable, instructorManualJoiningTable, instructorEvaluationDailyTable, instructorTimeSpentDailyTable } from "@workspace/db";
-import { and, desc, eq, gte, lt, lte } from "drizzle-orm";
+import { db, instructorMovementsTable, uploadsTable, employeeIdAliasesTable, instructorsTable, instructorArchiveTable, darwinboxActiveTable, darwinboxFullRosterTable, darwinboxExitsTable, instructorTrainingStatusTable, instructorTaughtCourseTable, instructorDemoCourseTable, exitCardSnapshotTable, instructorContributionTable, instructorContributionDailyTable, instructorManualJoiningTable, instructorEvaluationDailyTable, instructorTimeSpentDailyTable } from "@workspace/db";
+import { and, desc, eq, gte, ilike, inArray, lt, lte } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { cell, parseLooseDate, toISODate } from "../lib/reconcile";
 import { archiveInstructors } from "../lib/archiveInstructors";
@@ -8,6 +8,7 @@ import { TRAINING_COURSE_TAXONOMY, isResolvedCourse } from "../data/trainingCour
 import { TECH_AREAS, normalizeSubjectArea, classifyDeployment } from "../lib/departmentTaxonomy";
 import { isPinnedConfirmedInstructor, TEACHOS_ONLY_UNREVIEWED } from "../data/classificationOverrides";
 import { productOf } from "../lib/product";
+import { buildInstructorJourney } from "../lib/connectors/instructorJourney";
 import { taughtSubjectColumn, courseColumnOf, portalColumnOf, TAUGHT_SUBJECT_COLUMNS } from "../lib/connectors/taughtTraining";
 import { ASSESSMENT_COURSES, fetchTopinAssessments, normUid, topinCellsFor } from "../lib/connectors/topinAssessments";
 import { bySubject, LECTURE_SEMESTER, fetchLpAptitudeScores, fetchLpSubjectAssessments, topinOverallOf, OVERALL_ASSESSMENT_SUBJECTS, type OverallAssessments, fetchReadinessEvaluations, fetchRecentLpActivity, learningNowOf, readinessOf, READINESS_THRESHOLDS, LEARNING_DAYS } from "../lib/connectors/trainingReadiness";
@@ -2419,6 +2420,54 @@ router.get("/reports/instructor-profile/:id", async (req, res): Promise<void> =>
   const experienceEnd = exitDay ?? new Date().toISOString().slice(0, 10);
   const experienceDays = joining.date ? (Date.parse(`${experienceEnd}T00:00:00Z`) - Date.parse(`${joining.date}T00:00:00Z`)) / 86400000 : null;
   const deploymentDay = contribution?.deploymentDate ?? null;
+  // LIFE CYCLE (2026-12-29, per request: "the life cycle of an instructor -- a dated timeline on each instructor's profile"): every dated step
+  // FCC holds for this person, oldest first. By employee ID / TeachOS account only; a merged payroll instructor's old NW ID is included.
+  type LifeEvent = { date: string; kind: "joined" | "training" | "deployed" | "teaching" | "movement" | "payroll" | "status" | "exit"; title: string; detail?: string };
+  const life: LifeEvent[] = [];
+  const addLife = (date: unknown, kind: LifeEvent["kind"], title: string, detail?: string | null) => {
+    const iso = date ? toISODate(String(date).slice(0, 10)) ?? String(date).slice(0, 10) : null;
+    if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) life.push({ date: iso, kind, title, ...(detail ? { detail } : {}) });
+  };
+  try {
+    const aliasRow = p.employeeId ? (await db.select().from(employeeIdAliasesTable).where(eq(employeeIdAliasesTable.employeeId, p.employeeId)).catch(() => []))[0] : undefined;
+    const ids = [p.employeeId, aliasRow?.previousEmployeeId].filter((x): x is string => !!x);
+    if (joining.date) addLife(joining.date, "joined", "Joined NxtWave", joining.source === "darwin" ? "Darwin date of joining" : joining.source === "manual" ? "Typed in FCC" : `From the ${joining.source} record`);
+    if (/^UNI/i.test(p.employeeId ?? "") && p.dateOfJoining && p.dateOfJoining !== joining.date)
+      addLife(p.dateOfJoining, "payroll", "Joined university payroll", `University employee ID ${p.employeeId}${aliasRow ? ` (was ${aliasRow.previousEmployeeId})` : ""}`);
+    if (tid) {
+      const [lp] = await db.select({ d: instructorTimeSpentDailyTable.activityDate }).from(instructorTimeSpentDailyTable).where(eq(instructorTimeSpentDailyTable.instructorUserId, tid)).orderBy(instructorTimeSpentDailyTable.activityDate).limit(1);
+      if (lp) addLife(lp.d, "training", "First learning-portal activity");
+      const evs = await db.select({ d: instructorEvaluationDailyTable.sessionDate, t: instructorEvaluationDailyTable.evaluationType }).from(instructorEvaluationDailyTable).where(eq(instructorEvaluationDailyTable.instructorUserId, tid)).orderBy(instructorEvaluationDailyTable.sessionDate);
+      const firstDemo = evs.find((e) => e.t === "DEMO"), firstAi = evs.find((e) => e.t !== "DEMO");
+      if (firstDemo) addLife(firstDemo.d, "training", "First demo evaluated");
+      if (firstAi) addLife(firstAi.d, "training", "First AI assessment");
+      if (deploymentDay) addLife(deploymentDay, "deployed", "First class -- deployed", (p.institutes ?? []).join(", ") || null);
+      const taught = await db.select({ title: instructorTaughtCourseTable.courseTitle, first: instructorTaughtCourseTable.firstTaughtDate, last: instructorTaughtCourseTable.lastTaughtDate, inst: instructorTaughtCourseTable.institutes })
+        .from(instructorTaughtCourseTable).where(eq(instructorTaughtCourseTable.instructorUserId, tid));
+      for (const t of taught) addLife(t.first, "teaching", `Started teaching ${t.title}`, Array.isArray(t.inst) && t.inst.length ? (t.inst as string[]).join(", ") : null);
+      const lastClass = taught.map((t) => t.last).filter(Boolean).sort().pop();
+      if (lastClass) addLife(lastClass, "teaching", "Latest class on record");
+    }
+    const moves = await db.select().from(instructorMovementsTable).where(ids.length ? inArray(instructorMovementsTable.employeeId, ids) : eq(instructorMovementsTable.instructorId, p.id));
+    for (const m of moves) addLife(m.requestedAt?.toISOString(), "movement", `Movement logged: ${m.movementType}`, [m.remark, m.actionTaken ? `${m.actionTaken}${m.actionBy ? ` by ${m.actionBy}` : ""}` : null].filter(Boolean).join(" · ") || null);
+    if (ids.length) {
+      for (const x of (await db.select().from(darwinboxExitsTable).where(inArray(darwinboxExitsTable.employeeId, ids))).sort((a, b) => a.id - b.id)) {
+        const raw = x.rawData as Record<string, unknown>, status = (cell(raw, "Status", "status") ?? "").trim();
+        const reason = `${cell(raw, "Reason", "reason") ?? ""}`;
+        const payrollMove = /payroll|universit/i.test(reason) || (isPayrollPerson(p) && !p.manualExitDate && x.employeeId !== p.employeeId);
+        addLife(cell(raw, "Exit Date", "exit_date"), payrollMove ? "payroll" : "exit", payrollMove ? "Moved from NxtWave payroll to university payroll" : "Exit raised in Darwin", [status, reason].filter(Boolean).join(" · ") || null);
+        if (!payrollMove && /approved/i.test(status)) addLife(cell(raw, "Date Of Exit", "date_of_exit"), "exit", "Last working day (Darwin)");
+      }
+      for (const u of await db.select().from(uploadsTable).where(ilike(uploadsTable.filename, `${ids[0]}:%`)))
+        addLife(new Date(u.uploadedAt).toISOString(), "status", u.source ?? "Change in FCC", u.filename?.slice(ids[0].length + 1).trim() ?? null);
+    }
+    if (p.manualExitDate) addLife(p.manualExitDate, "exit", "Date of exit (typed in FCC)");
+  } catch (err) {
+    console.warn("[profile] life cycle not readable:", (err as Error).message);
+  }
+  life.sort((a, b) => a.date.localeCompare(b.date));
+  // Campus-by-campus journey from TeachOS sessions (2026-12-29) -- see lib/connectors/instructorJourney.ts.
+  const journey = await buildInstructorJourney(tid ?? null, joining.date, p.institutes ?? []);
   const trainingDays = joining.date && deploymentDay ? Math.round((Date.parse(`${deploymentDay}T00:00:00Z`) - Date.parse(`${joining.date}T00:00:00Z`)) / 86400000) : null;
 
   res.json({
@@ -2434,6 +2483,8 @@ router.get("/reports/instructor-profile/:id", async (req, res): Promise<void> =>
     date_of_exit: exitDay ?? null,
     experience_years: experienceDays !== null && experienceDays >= 0 ? round1(experienceDays / 365.25) : null,
     deployment_date: deploymentDay,
+    lifecycle: life,
+    journey,
     training_days: trainingDays !== null && trainingDays >= 0 ? trainingDays : null,
     teaching: {
       has_data: !!contribution,

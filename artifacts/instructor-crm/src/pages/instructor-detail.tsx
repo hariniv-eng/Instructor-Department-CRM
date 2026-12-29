@@ -27,7 +27,17 @@ type InstructorProfile = {
   date_of_exit: string | null;
   experience_years: number | null;
   deployment_date: string | null;
+  // Life cycle (2026-12-29): every dated step FCC holds for this person, oldest first.
+  lifecycle?: { date: string; kind: 'joined' | 'training' | 'deployed' | 'teaching' | 'movement' | 'payroll' | 'status' | 'exit'; title: string; detail?: string }[];
   training_days: number | null;
+  // Campus-by-campus journey from TeachOS sessions (2026-12-29).
+  journey?: {
+    periods: { kind: 'training' | 'campus' | 'gap' | 'since'; campus: string | null; from: string; to: string | null; days: number; teaching_days: number; sessions: number; lectures: number; practice: number; courses: { title: string; sessions: number }[]; note?: string }[];
+    first_session: string | null; last_session: string | null;
+    campuses: { campus: string; from: string; to: string; sessions: number }[];
+    courses: { title: string; sessions: number; from: string; to: string }[];
+    error?: string;
+  };
   teaching: {
     has_data: boolean;
     lecture_hours: number; practice_hours: number; other_hours: number; total_hours: number;
@@ -172,6 +182,9 @@ export default function InstructorDetailPage() {
       {instructor.classification && <div data-testid="banner-classification" className="flex items-start gap-2.5 rounded-xl border border-[#d8dce4] bg-[#f4f5fa] px-3 py-2 text-[12px] leading-5 text-[#4a4fb0]"><ShieldOff size={16} className="mt-0.5 shrink-0" /><span><strong className="font-extrabold">{classificationLabel(instructor.classification)}.</strong>{instructor.classification_reason ? ` ${instructor.classification_reason}` : ''}</span></div>}
       {instructor.exit_flag && <div data-testid="banner-exit-flag" className="flex items-start gap-2.5 rounded-xl border border-[#f0dca0] bg-[#fff7db] px-3 py-2 text-[12px] leading-5 text-[#79601a]"><AlertTriangle size={16} className="mt-0.5 shrink-0" /><span><strong className="font-extrabold">Darwinbox exit record on file{instructor.exit_flag_status ? ` — ${instructor.exit_flag_status}` : ''}.</strong> Flagged for review, not automatically removed from the instructor count.</span></div>}
     </div>}
+
+        {/* Life cycle (2026-12-29, per request: "the life cycle of an instructor") */}
+        {profile && <LifecycleCard profile={profile} />}
 
         {/* Teaching */}
         <section className={CARD}>
@@ -396,4 +409,98 @@ function darkStatusTone(status: string) {
   if (value.includes('exit') || value.includes('inactive')) return 'bg-[#4A2219] text-[#FFB4A1]';
   if (value.includes('exception') || value.includes('mismatch')) return 'bg-[#4A3A10] text-[#FFD873]';
   return 'bg-[#1E3350] text-[#CFDAE8]';
+}
+
+// Life cycle timeline (2026-12-29): one dot per dated step, oldest at the top; colour = kind of step. Long timelines show the first 4 and
+// the last 6 with a "show all" toggle in between.
+const LIFE_KIND: Record<string, { label: string; dot: string }> = {
+  joined: { label: 'Joined', dot: 'bg-[#2B59C3]' },
+  training: { label: 'Training', dot: 'bg-[#8a6212]' },
+  deployed: { label: 'Deployed', dot: 'bg-[#256e65]' },
+  teaching: { label: 'Teaching', dot: 'bg-[#5B85E0]' },
+  movement: { label: 'Movement', dot: 'bg-[#7b5bd6]' },
+  payroll: { label: 'Payroll', dot: 'bg-[#b07a1a]' },
+  status: { label: 'FCC change', dot: 'bg-[#6b7a90]' },
+  exit: { label: 'Exit', dot: 'bg-[#9b4434]' },
+};
+const PERIOD_STYLE: Record<string, { label: string; bar: string; chip: string }> = {
+  training: { label: 'Training', bar: 'bg-[#d9a441]', chip: 'bg-[#fbf1dc] text-[#8a6212]' },
+  campus: { label: 'Deployed', bar: 'bg-[#256e65]', chip: 'bg-[#e6f2f0] text-[#256e65]' },
+  gap: { label: 'No sessions', bar: 'bg-[#b8c2cf]', chip: 'bg-[#F0F2F5] text-[#5A6B80]' },
+  since: { label: 'No sessions', bar: 'bg-[#b8c2cf]', chip: 'bg-[#F0F2F5] text-[#5A6B80]' },
+};
+const daysLabel = (n: number) => (n >= 60 ? `${Math.round(n / 30.4)} months` : `${n} day${n === 1 ? '' : 's'}`);
+
+// Life cycle (2026-12-29, per request): one card, joining to today --
+//   1. the journey: training, then each campus stint (dates, how long, sessions, courses taught there), breaks with no sessions (e.g. called
+//      back to the Training Institute), and where they are now;
+//   2. every course delivered, with sessions and dates;
+//   3. upskilling: learning-portal completion % of each course they have started or finished;
+//   4. the other dated events (exits, movements, payroll move, FCC changes).
+function LifecycleCard({ profile }: { profile: InstructorProfile }) {
+  const [showEvents, setShowEvents] = useState(false);
+  const j = profile.journey;
+  const events = profile.lifecycle ?? [];
+  const periods = j?.periods ?? [];
+  const deployedStints = periods.filter((x) => x.kind === 'campus');
+  const firstCampus = deployedStints[0];
+  const upskill = Object.entries(profile.training?.courses ?? {})
+    .filter(([key, st]) => st === 'COMPLETED' || st === 'IN_PROGRESS' || (profile.training?.course_progress?.[key] ?? 0) > 0)
+    .map(([key, st]) => { const def = profile.training.taxonomy.find((t) => t.key === key); return { key, label: def?.label ?? key, group: def?.trackGroup ?? '', status: st, pct: st === 'COMPLETED' ? 100 : profile.training.course_progress?.[key] ?? 0 }; })
+    .sort((a, b) => b.pct - a.pct || a.label.localeCompare(b.label));
+  return <section className={CARD} data-testid="card-lifecycle">
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 className="text-[15px] font-extrabold">Life cycle</h2>
+      <span className="text-[11px] text-[#5A6B80]">Joining to today · from Darwin, TeachOS sessions and the learning portal</span>
+    </div>
+    <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-5">
+      <MiniTile label="Joined" value={profile.date_of_joining ? formatDate(profile.date_of_joining) : '—'} />
+      <MiniTile label="Training before first class" value={profile.training_days != null ? daysLabel(profile.training_days) : '—'} />
+      <MiniTile label="First class" value={j?.first_session ? formatDate(j.first_session) : '—'} />
+      <MiniTile label="First campus" value={firstCampus?.campus ?? '—'} />
+      <MiniTile label="Campuses · courses" value={`${j?.campuses.filter((c) => !/training/i.test(c.campus)).length ?? 0} · ${j?.courses.length ?? 0}`} />
+    </div>
+
+    <h3 className="mt-4 text-[12px] font-extrabold uppercase tracking-[0.08em] text-[#5A6B80]">Journey</h3>
+    {j?.error && <p className="mt-1 text-[11px] text-[#9b4434]">{j.error}</p>}
+    {periods.length === 0 ? <p className="mt-1 text-[12px] text-[#5A6B80]">No joining date or completed sessions on file yet.</p>
+      : <ol className="mt-2 flex flex-col gap-2" data-testid="lifecycle-journey">
+        {periods.map((x, i) => { const st = PERIOD_STYLE[x.kind]; return <li key={`${x.from}-${i}`} className="flex gap-3">
+          <span aria-hidden="true" className={`w-1.5 shrink-0 rounded-full ${st.bar}`} />
+          <div className="min-w-0 flex-1 rounded-lg bg-[#F5F7FA] px-3 py-2">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${st.chip}`}>{st.label}</span>
+              <span className="text-[13px] font-bold text-foreground">{x.campus ?? (x.kind === 'gap' ? 'Between assignments' : '—')}</span>
+              <span className="font-mono-ui text-[11px] tabular-nums text-[#5A6B80]">{formatDate(x.from)} – {x.to ? formatDate(x.to) : 'today'} · {daysLabel(x.days)}</span>
+            </div>
+            {x.sessions > 0 && <p className="mt-0.5 text-[11px] text-[#5A6B80]">{x.sessions} sessions ({x.lectures} lectures, {x.practice} practice) on {x.teaching_days} days</p>}
+            {x.note && <p className="mt-0.5 text-[11px] text-[#5A6B80]">{x.note}</p>}
+            {x.courses.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{x.courses.map((c) => <span key={c.title} className="rounded-full bg-card px-2 py-0.5 text-[10px] font-semibold text-foreground shadow-[0_1px_2px_rgba(14,26,43,0.08)]">{c.title} · {c.sessions}</span>)}</div>}
+          </div>
+        </li>; })}
+      </ol>}
+
+    {j && j.courses.length > 0 && <>
+      <h3 className="mt-4 text-[12px] font-extrabold uppercase tracking-[0.08em] text-[#5A6B80]">Courses delivered ({j.courses.length})</h3>
+      <div className="mt-1.5 overflow-x-auto"><table className="w-full text-[12px]"><thead><tr className="text-left font-mono-ui text-[10px] uppercase tracking-[0.1em] text-[#5A6B80]"><th className="py-1 pr-3 font-normal">Course</th><th className="py-1 pr-3 text-right font-normal">Sessions</th><th className="py-1 font-normal">Period</th></tr></thead>
+        <tbody>{j.courses.map((c) => <tr key={c.title} className="border-t border-[#EEF1F5]"><td className="py-1 pr-3 font-semibold">{c.title}</td><td className="py-1 pr-3 text-right tabular-nums">{c.sessions}</td><td className="py-1 font-mono-ui text-[11px] text-[#5A6B80]">{formatDate(c.from)} – {formatDate(c.to)}</td></tr>)}</tbody></table></div>
+    </>}
+
+    <h3 className="mt-4 text-[12px] font-extrabold uppercase tracking-[0.08em] text-[#5A6B80]">Upskilling (learning portal)</h3>
+    {upskill.length === 0 ? <p className="mt-1 text-[12px] text-[#5A6B80]">{profile.training?.has_data ? 'No course started on the learning portal yet.' : 'No learning-portal data on file.'}</p>
+      : <div className="mt-1.5 flex flex-col gap-1.5" data-testid="lifecycle-upskilling">{upskill.map((u) => <div key={u.key} className="grid grid-cols-[minmax(0,1fr)_120px_48px] items-center gap-2 text-[12px]">
+        <span className="truncate"><span className="font-semibold">{u.label}</span>{u.group && <span className="ml-1 text-[10px] text-[#5A6B80]">{u.group}</span>}</span>
+        <span className="h-2 overflow-hidden rounded-full bg-[#EEF1F5]"><span className={`block h-full rounded-full ${u.pct >= 100 ? 'bg-[#256e65]' : 'bg-[#5B85E0]'}`} style={{ width: `${Math.min(100, u.pct)}%` }} /></span>
+        <span className="text-right font-mono-ui tabular-nums">{u.pct >= 100 ? 'Done' : `${u.pct}%`}</span>
+      </div>)}</div>}
+
+    {events.length > 0 && <>
+      <button type="button" onClick={() => setShowEvents(!showEvents)} data-testid="button-lifecycle-events" className="mt-4 text-[11px] font-bold text-primary hover:underline">{showEvents ? 'Hide' : 'Show'} other dated events ({events.length})</button>
+      {showEvents && <ol className="mt-2 border-l-2 border-[#E3E8EF] pl-4">{events.map((e, i) => <li key={`${e.date}-${i}`} className="relative py-1">
+        <span aria-hidden="true" className={`absolute -left-[21px] top-[9px] h-2.5 w-2.5 rounded-full ring-2 ring-card ${LIFE_KIND[e.kind]?.dot ?? 'bg-[#6b7a90]'}`} />
+        <span className="font-mono-ui text-[11px] tabular-nums text-[#5A6B80]">{formatDate(e.date)}</span> <span className="text-[12px] font-bold">{e.title}</span>
+        {e.detail && <span className="block text-[11px] text-[#5A6B80]">{e.detail}</span>}
+      </li>)}</ol>}
+    </>}
+  </section>;
 }

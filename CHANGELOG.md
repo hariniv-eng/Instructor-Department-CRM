@@ -27,6 +27,16 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-29 -- Life cycle: campus-by-campus journey, courses delivered, upskilling
+
+- The Life cycle card now shows, in one place: joined, training time before the first class, first class and first campus; the JOURNEY -- training, each campus stint (dates, how long, sessions with lectures / practice, courses taught there), breaks of more than 30 days with no sessions (e.g. called back to the Training Institute), and "no sessions since" with today's TeachOS campus; every COURSE delivered with sessions and dates; UPSKILLING -- learning-portal completion % of every course started or finished; the other dated events behind a toggle.
+- Journey is built from TeachOS's session schedule (COMPLETED sessions) for the one instructor, cached 6 hours: `artifacts/api-server/src/lib/connectors/instructorJourney.ts`; returned as `journey` by `/reports/instructor-profile/:id`; drawn in `instructor-detail.tsx` (`LifecycleCard`). Needs Publish.
+
+## 2026-12-29 -- Instructor profile: Life cycle timeline
+
+- New "Life cycle" card on each instructor's profile: every dated step FCC holds, oldest first -- joined NxtWave, university payroll joining (UNI), first learning-portal activity, first demo / AI assessment, first class (deployed, with campus), each course started, latest class, movements logged, Darwin exits (payroll moves labelled separately, last working day for approved exits), Employee Status / date-of-exit changes made in FCC, typed date of exit. By employee ID / TeachOS account only; a merged payroll instructor's old NW ID is included.
+- Files: `artifacts/api-server/src/routes/reports.ts` (`/reports/instructor-profile/:id` returns `lifecycle`), `artifacts/instructor-crm/src/pages/instructor-detail.tsx` (`LifecycleCard`). Needs Publish.
+
 ## 2026-12-26 -- Manager view: Contribution and Training Stats (LP / Readiness / Deployed - Readiness)
 
 - Manager view (no sign-in) now has Contribution and Training Stats in the sidebar. Training Stats shows only Training - LP, Training - Readiness and Deployed - Readiness; Demos, Taught in Class and Assessments stay admin-only.
