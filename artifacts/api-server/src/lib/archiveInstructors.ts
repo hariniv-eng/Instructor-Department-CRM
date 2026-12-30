@@ -226,6 +226,7 @@ export async function archiveInstructors(options: { grantTeachosOnlyScope?: bool
         exitFlagStatus: row.exitFlagStatus,
         exitFlagDate: row.exitFlagDate,
         exitVerification: row.exitVerification,
+        exitVerificationAt: row.exitVerificationAt,
         inDarwinFullRoster: row.inDarwinFullRoster,
         deptBucket: row.deptBucket,
         deptArea: row.deptArea,
@@ -279,6 +280,7 @@ export async function archiveInstructors(options: { grantTeachosOnlyScope?: bool
       // archive's Status (Active / SNP / Exited) follows the Capability Manager's
       // current Employee Status entry instead of a stale one.
       exitVerification: row.exitVerification,
+      exitVerificationAt: row.exitVerificationAt,
       deptBucket: keep(row.deptBucket, match.deptBucket),
       deptArea: keepFromDarwin(row.inDarwin, row.deptArea, match.deptArea),
       manualDeptArea: keep(row.manualDeptArea, match.manualDeptArea),

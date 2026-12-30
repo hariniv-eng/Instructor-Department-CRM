@@ -27,6 +27,13 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2026-12-30 -- A raised exit always goes to CM actions first
+
+- Problem: exits went straight to "Payroll converted" (skipping CM actions) for people carrying an old hand-set "Payroll Converted" Employee Status -- set before the exit was raised (about 500 active NxtWave instructors carry one).
+- Rule now: a Capability Manager's Employee Status counts for the current Darwin exit only when it was set on or after the day that exit was raised. An older status is ignored while the exit is open, so the exit shows in CM actions for review; after the CM's review it moves to its bucket as before (Exited -> Admin actions; Serving notice -> waits for the last working day, then Admin actions; Payroll converted -> payroll). Manual entries are never changed.
+- New column `exit_verification_at` (instructors + archive), set whenever Employee Status is saved; `_tmp_backfill_status_times.ts` fills it from the change log kept since 9 Nov 2026.
+- Files: `lib/db/src/schema/index.ts`, `artifacts/api-server/src/lib/employeeStatus.ts` (`effectiveMark`), `routes/reports.ts` (isPayrollPerson, CM actions / Admin actions queues, archive status, exit dates), `routes/instructors.ts`, `lib/archiveInstructors.ts`. Needs DB push, Publish, then the backfill with --apply.
+
 ## 2026-12-29 -- TeachOS sync: employee ID first -- old record folded into a new employee ID
 
 - When a TeachOS row's employee ID belongs to a Darwin record with no TeachOS account, and the row's TeachOS account sits on a different, non-Darwin record (the person's old record -- e.g. the 7 payroll instructors given new NW0008xxx Darwin IDs on 12 Dec 2026), the sync joins them: the old record keeps the TeachOS account and history, takes the new employee ID and the new Darwin fields; the new record and its archive row are removed; the old ID, original joining date and old values go to employee_id_aliases; the join is logged ("Record joined (new employee ID)"). By employee ID + TeachOS account only.

@@ -296,7 +296,7 @@ router.patch("/instructors/:id/exit-verification", async (req, res): Promise<voi
     res.status(400).json({ error: "Employee Status can only be set for someone with a Darwin exit record or a TeachOS-only (payroll) instructor." });
     return;
   }
-  const [row] = await db.update(instructorsTable).set({ exitVerification: raw }).where(eq(instructorsTable.id, Number(req.params.id))).returning();
+  const [row] = await db.update(instructorsTable).set({ exitVerification: raw, exitVerificationAt: raw === null ? null : new Date() }).where(eq(instructorsTable.id, Number(req.params.id))).returning();
   if (!row) {
     res.status(404).json({ error: "Instructor not found" });
     return;
@@ -307,7 +307,7 @@ router.patch("/instructors/:id/exit-verification", async (req, res): Promise<voi
   const archiveKey = row.employeeId
     ? eq(instructorArchiveTable.employeeId, row.employeeId)
     : row.teachosUserId ? eq(instructorArchiveTable.teachosUserId, row.teachosUserId) : null;
-  if (archiveKey) await db.update(instructorArchiveTable).set({ exitVerification: raw }).where(archiveKey);
+  if (archiveKey) await db.update(instructorArchiveTable).set({ exitVerification: raw, exitVerificationAt: raw === null ? null : new Date() }).where(archiveKey);
   // Change log (2026-11-09): every Employee Status saved from the page, old -> new, in the uploads log (see recomputeStatuses for the sync side).
   await db.insert(uploadsTable).values({ source: "Employee Status change", filename: `${row.employeeId ?? `row ${row.id}`}: ${current.exitVerification ?? "(empty)"} -> ${raw ?? "(empty)"} on the page ${await changedBy(req)}`, rowCount: 0 }).catch(() => {});
   res.json(toApiInstructor(row));

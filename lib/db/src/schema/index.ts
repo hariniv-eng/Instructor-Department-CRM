@@ -138,6 +138,9 @@ export const instructorsTable = pgTable("instructors", {
   // for rows where exitFlag is true (see toApiInstructorSummary in
   // reports.ts) -- not enforced server-side.
   exitVerification: text("exit_verification"),
+  // When the Employee Status above was last set (2026-12-30): a status set BEFORE the current Darwin exit was raised does not count as a
+  // review of that exit (lib/employeeStatus.ts), so the exit goes to CM actions first.
+  exitVerificationAt: timestamp("exit_verification_at", { withTimezone: true }),
   // Manual date of exit (2026-10-07, per request) -- only used for PAYROLL
   // instructors, who carry a Darwin exit record (their conversion to payroll)
   // but haven't actually left. Their Capability Manager enters the real exit
@@ -311,6 +314,9 @@ export const instructorArchiveTable = pgTable("instructor_archive", {
   exitFlagStatus: text("exit_flag_status"),
   exitFlagDate: date("exit_flag_date"),
   exitVerification: text("exit_verification"),
+  // When the Employee Status above was last set (2026-12-30): a status set BEFORE the current Darwin exit was raised does not count as a
+  // review of that exit (lib/employeeStatus.ts), so the exit goes to CM actions first.
+  exitVerificationAt: timestamp("exit_verification_at", { withTimezone: true }),
   inDarwinFullRoster: boolean("in_darwin_full_roster").notNull().default(false),
   deptBucket: text("dept_bucket"),
   deptArea: text("dept_area"),

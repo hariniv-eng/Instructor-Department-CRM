@@ -8,6 +8,7 @@ import { TRAINING_COURSE_TAXONOMY, isResolvedCourse } from "../data/trainingCour
 import { TECH_AREAS, normalizeSubjectArea, classifyDeployment } from "../lib/departmentTaxonomy";
 import { isPinnedConfirmedInstructor, TEACHOS_ONLY_UNREVIEWED } from "../data/classificationOverrides";
 import { productOf } from "../lib/product";
+import { effectiveMark } from "../lib/employeeStatus";
 import { buildInstructorJourney } from "../lib/connectors/instructorJourney";
 import { taughtSubjectColumn, courseColumnOf, portalColumnOf, TAUGHT_SUBJECT_COLUMNS } from "../lib/connectors/taughtTraining";
 import { ASSESSMENT_COURSES, fetchTopinAssessments, normUid, topinCellsFor } from "../lib/connectors/topinAssessments";
@@ -70,8 +71,8 @@ type ArchiveRow = typeof instructorArchiveTable.$inferSelect;
 // Darwin exit record whose Capability Manager marked Payroll Converted also counts as Payroll.
 // Employee Status values that mean the person is leaving (2026-11-11): for them Darwin's exit date is a real exit date, payroll or not.
 export const LEAVING_MARKS = new Set(["serving_notice_period", "exited", "absconded"]);
-export const isPayrollPerson = (r: { classification?: string | null; exitFlag?: boolean | null; exitVerification?: string | null }): boolean =>
-  r.classification === "payroll_converted" || (!!r.exitFlag && r.exitVerification === "payroll_converted");
+export const isPayrollPerson = (r: { classification?: string | null; exitFlag?: boolean | null; exitFlagDate?: string | null; exitVerification?: string | null; exitVerificationAt?: Date | string | null }): boolean =>
+  r.classification === "payroll_converted" || (!!r.exitFlag && effectiveMark(r) === "payroll_converted"); // 2026-12-30: only a mark set after the exit was raised
 
 // `lastWorkingDate` (2026-10-08): the exit record's own "Date Of Exit" column (last working day) -- the archive's Date of Exit column. `date` stays the request date ("Exit Date"), used only to rank records and decide Exited.
 type ApprovedExitFallback = { status: string; date: string; lastWorkingDate: string | null };
@@ -105,8 +106,8 @@ const toApiArchiveSummary = (row: ArchiveRow, approvedExit?: ApprovedExitFallbac
   // exit shown (a payroll instructor has a Darwin exit record only because
   // they moved off Darwin payroll, they are not leaving); "serving notice
   // period" -> SNP. Otherwise it is Exited once an exit date exists, else Active.
-  const manualPayroll = row.exitVerification === "payroll_converted";
-  const manualSnp = row.exitVerification === "serving_notice_period";
+  const manualPayroll = effectiveMark(row) === "payroll_converted";
+  const manualSnp = effectiveMark(row) === "serving_notice_period";
   const exitDate = manualPayroll ? null : (approvedExit?.date ?? row.exitDate ?? null);
   // Serving notice period ENDED (2026-11-09, per request: NW0005061 -- SNP, exit Approved, Date Of Exit already passed, but still not in
   // the Exit data): an SNP person whose exit is Approved and whose Date Of Exit (last working day) is before today (IST) is Exited.
@@ -159,7 +160,7 @@ const toApiArchiveSummary = (row: ArchiveRow, approvedExit?: ApprovedExitFallbac
     // marked Serving Notice Period, Darwin exit Approved, date of exit 1 Oct passed and the sync moved him to Exited -- was hidden from
     // the Overview's Exit data as "payroll"). Someone the CM marked Exited / Serving Notice Period / Absconded is leaving, not a payroll
     // move, so the Archive (and the Overview, Exit Breakdown and exit snapshot, which read it) does not treat them as payroll.
-    is_payroll: isPayrollPerson(row) && !LEAVING_MARKS.has(row.exitVerification ?? ""),
+    is_payroll: isPayrollPerson(row) && !LEAVING_MARKS.has(effectiveMark(row) ?? ""),
     exit_date: exitDate,
     // Date of Exit column: ONLY the Darwin exit data's "Date Of Exit" (last working day); blank when the record has none, never the request date. Payroll people are Active, so blank.
     // Enforced explicitly (2026-10-08): an Active person never shows a Date of Exit, payroll or not.
@@ -355,12 +356,12 @@ const toApiInstructorSummary = (row: InstructorRow, contributionByTeachosId: Map
   // 31 Oct 2025, but she really left on 31 Oct 2026, typed by hand). Payroll people: only the typed date, as before.
   // + 2026-11-11 (per request: approved Serving-Notice people showed no date of exit): a payroll person whom a CM marked as LEAVING
   // (Serving Notice Period / Exited / Absconded) uses Darwin's date when nothing is typed -- their exit record is then a real exit.
-  date_of_exit: row.manualExitDate ?? (isPayrollPerson(row) && !LEAVING_MARKS.has(row.exitVerification ?? "") ? null : row.exitLastWorkingDate ?? null),
+  date_of_exit: row.manualExitDate ?? (isPayrollPerson(row) && !LEAVING_MARKS.has(effectiveMark(row) ?? "") ? null : row.exitLastWorkingDate ?? null),
   // Capability Manager's manual read on an exit-flagged record -- "exited" |
   // "serving_notice_period" | "payroll_converted" | null. Purely a tracking
   // label; see exitVerification's comment in the schema for why it never
   // touches computed/manual status or the headcount.
-  exit_verification: row.exitVerification,
+  exit_verification: effectiveMark(row), // 2026-12-30: a status set before the current exit was raised shows as not reviewed
   // TeachOS's "enrolled_plans" column (2026-09-27, per request: "show it as
   // a new column") -- no fallback source, plain TeachOS-sourced display
   // field. See enrolledPlans' comment in the schema for where this actually
@@ -527,7 +528,7 @@ export function computeDepartmentAndExceptionRows(rawRows: InstructorRow[]) {
   const hasQueueExitStatus = (r: InstructorRow) => exitStatusLower(r) === "approved" || exitStatusLower(r).startsWith("pending");
   // Plus (2026-11-11, per request) new TeachOS-only people with no Darwin record and no exit record: not payroll converted
   // automatically any more -- they wait here until a Capability Manager sets their Employee Status.
-  const exceptionQueueRows = allRows.filter((r) => (r.exitFlag && (r.inDarwin || r.inTeachos) && hasQueueExitStatus(r) && r.exitVerification !== "payroll_converted" && !NOT_DEPARTMENT_CLASSIFICATIONS.has(r.classification ?? ""))
+  const exceptionQueueRows = allRows.filter((r) => (r.exitFlag && (r.inDarwin || r.inTeachos) && hasQueueExitStatus(r) && effectiveMark(r) !== "payroll_converted" && !NOT_DEPARTMENT_CLASSIFICATIONS.has(r.classification ?? ""))
     || (r.classification === TEACHOS_ONLY_UNREVIEWED && r.inTeachos));
   // Narrowed 2026-10-06 (per request: "in the exception, anyhow we will only be
   // showing not reviewed data and serving notice period instructor data, in
@@ -541,7 +542,7 @@ export function computeDepartmentAndExceptionRows(rawRows: InstructorRow[]) {
   // now live only on the Overview's Exception 2 "Serving notice period" list
   // (servingNoticeRows below) and move to its Exit list after their date of
   // exit passes.
-  const exceptionRows = exceptionQueueRows.filter((r) => !r.exitVerification);
+  const exceptionRows = exceptionQueueRows.filter((r) => !effectiveMark(r));
   // Overview "Exception 3" -- exit approval still pending (2026-10-09, per request). Built from allRows, NOT from
   // exceptionQueueRows: the queue drops anyone a Capability Manager marked Payroll Converted, but a payroll-converted
   // person whose raised exit is still "Pending With Approver" in Darwin must stay on this list until Darwin shows the
@@ -556,10 +557,10 @@ export function computeDepartmentAndExceptionRows(rawRows: InstructorRow[]) {
   // so when a Capability Manager later marks one Exited/Absconded/Serving
   // Notice Period it is the manual entry alone that puts them on the Exception 2
   // lists -- they are added here on top of the exit-record-driven queue.
-  const manualPayrollRows = (statuses: string[]) => allRows.filter((r) => r.classification === "payroll_converted" && (r.inDarwin || r.inTeachos) && statuses.includes(r.exitVerification ?? ""));
+  const manualPayrollRows = (statuses: string[]) => allRows.filter((r) => r.classification === "payroll_converted" && (r.inDarwin || r.inTeachos) && statuses.includes(effectiveMark(r) ?? ""));
   const mergeById = (a: InstructorRow[], b: InstructorRow[]) => { const seen = new Set(a.map((r) => r.id)); return [...a, ...b.filter((r) => !seen.has(r.id))]; };
   const exceptionRemoveRows = mergeById(
-    exceptionQueueRows.filter((r) => (r.exitVerification === "exited" || r.exitVerification === "absconded") && r.inTeachos && r.classification !== "excluded_ops_managers"),
+    exceptionQueueRows.filter((r) => (effectiveMark(r) === "exited" || effectiveMark(r) === "absconded") && r.inTeachos && r.classification !== "excluded_ops_managers"),
     manualPayrollRows(["exited", "absconded"]).filter((r) => r.inTeachos),
   );
 
@@ -568,7 +569,7 @@ export function computeDepartmentAndExceptionRows(rawRows: InstructorRow[]) {
   // is built from this; once a person's Darwin Date Of Exit has passed they
   // move to the Exit list instead (see the /reports/instructors route).
   const servingNoticeRows = mergeById(
-    exceptionQueueRows.filter((r) => r.exitVerification === "serving_notice_period" && r.classification !== "excluded_ops_managers"),
+    exceptionQueueRows.filter((r) => effectiveMark(r) === "serving_notice_period" && r.classification !== "excluded_ops_managers"),
     manualPayrollRows(["serving_notice_period"]),
   );
 
@@ -877,7 +878,7 @@ router.get("/reports/instructors", async (_req, res) => {
   //     exit date has not passed yet (or the exit data has none for them, so
   //     there is nothing to move them on).
   const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  const exitDateOf = (r: InstructorRow) => r.manualExitDate ?? (r.classification === "payroll_converted" && !LEAVING_MARKS.has(r.exitVerification ?? "") ? null : r.exitLastWorkingDate) ?? null; // typed date wins; leaving payroll people use Darwin's (2026-11-11)
+  const exitDateOf = (r: InstructorRow) => r.manualExitDate ?? (r.classification === "payroll_converted" && !LEAVING_MARKS.has(effectiveMark(r) ?? "") ? null : r.exitLastWorkingDate) ?? null; // typed date wins; leaving payroll people use Darwin's (2026-11-11)
   const noticeEnded = (r: InstructorRow) => { const d = exitDateOf(r); return !!d && d < todayIst; };
   // A resignation still "Pending With Approver" with NO date of exit yet is not
   // an exit -- it stays in the Serving notice list only and is never added to
