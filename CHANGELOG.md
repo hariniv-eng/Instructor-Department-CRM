@@ -27,6 +27,11 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2027-01-02 -- CM actions: older reviews kept
+
+- Refines 2026-12-30: an Employee Status with no recorded time (set before FCC's change log began on 9 Nov 2026) still counts for an exit raised BEFORE 9 Nov -- those were often the CM's review (e.g. Exited / Absconded marks on Sep-Oct exits). It is ignored only for exits raised on or after 9 Nov, where it must pre-date the exit. Cuts the re-review list from 72 to 33.
+- `artifacts/api-server/src/lib/employeeStatus.ts` (`STATUS_LOG_START`). Needs Publish.
+
 ## 2027-01-02 -- Robotics team counted as instructors, Product "Robotics team"
 
 - Darwin departments NIAT_Robotics (NWD_NIAT_AC_R), Physical AI & Robotics (NWD_PAI&R) and its Instructional Delivery (NWD_PAI&R_ID) are an instructor department now: subject "Robotics" (tech). Robotics Instructor / Senior Robotics Instructor / Robotics Trainer designations are confirmed instructors even though they sit only in Darwin's full roster, so they are counted like other instructors.
