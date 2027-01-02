@@ -27,6 +27,12 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2027-01-02 -- Robotics team counted as instructors, Product "Robotics team"
+
+- Darwin departments NIAT_Robotics (NWD_NIAT_AC_R), Physical AI & Robotics (NWD_PAI&R) and its Instructional Delivery (NWD_PAI&R_ID) are an instructor department now: subject "Robotics" (tech). Robotics Instructor / Senior Robotics Instructor / Robotics Trainer designations are confirmed instructors even though they sit only in Darwin's full roster, so they are counted like other instructors.
+- New product "Robotics team" (checked right after Support), in the Product column and filter. Non-teaching titles in those departments (e.g. Head of Student Success) follow the usual designation rule (Operations team / Support).
+- Files: `artifacts/api-server/src/lib/departmentTaxonomy.ts`, `data/classificationOverrides.ts`, `lib/product.ts`, `artifacts/instructor-crm/src/pages/instructors.tsx`. Needs Publish + Sync Now.
+
 ## 2026-12-30 -- A raised exit always goes to CM actions first
 
 - Problem: exits went straight to "Payroll converted" (skipping CM actions) for people carrying an old hand-set "Payroll Converted" Employee Status -- set before the exit was raised (about 500 active NxtWave instructors carry one).

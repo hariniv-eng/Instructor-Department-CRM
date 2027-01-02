@@ -157,6 +157,12 @@ function normalizeKey(value: string | null | undefined): string {
 // the live row's Darwin designation.
 export const CONFIRMED_INSTRUCTOR_DESIGNATIONS: string[] = [
   "Software Development Instructor (NWD_NIAT_AC_I&M_SD_IN)",
+  // Robotics team (2027-01-02, per request: count them as instructors). They sit only in Darwin's full roster (not the Instructors
+  // department pull), so their teaching designations are confirmed here.
+  "Robotics Instructor (NWD_NIAT_AC_R_RI)",
+  "Senior Robotics Instructor (NWD_NIAT_AC_R_SRI)",
+  "Robotics Trainer (NWD_NIAT_AC_R_ROB_TR)",
+  "Robotics Trainer (NWD_PAI&R_ID_RT)",
 ];
 
 export function hasConfirmedInstructorDesignation(designation: string | null | undefined): boolean {

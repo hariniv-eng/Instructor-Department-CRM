@@ -64,7 +64,14 @@ const RULES: Rule[] = [
     area: "Aptitude",
   },
   { match: /mathematical sciences/i, bucket: "non_tech", area: "Maths" },
+  // Robotics team (2027-01-02, per request: "add the Robotics team into FCC -- count them as instructors, Product = Robotics team"): Darwin
+  // departments NIAT_Robotics (NWD_NIAT_AC_R), Physical AI & Robotics (NWD_PAI&R) and its Instructional Delivery (NWD_PAI&R_ID). The
+  // designation rule in classifyDepartment still files non-teaching titles there (engineers, managers) outside the instructor count.
+  { match: /robotics|nwd_pai&r/i, bucket: "tech", area: "Robotics" },
 ];
+
+// Robotics team department (2027-01-02) -- same pattern as the RULES entry above; used for the "Robotics team" product.
+export const isRoboticsDepartment = (department: string | null | undefined): boolean => /robotics|nwd_pai&r/i.test(department ?? "");
 
 // Every distinct area name RULES above can produce (2026-09-15, per
 // request) -- the closed set PATCH /instructors/:id/subject validates a
