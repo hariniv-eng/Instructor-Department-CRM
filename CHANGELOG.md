@@ -27,6 +27,24 @@ Commit messages stay short (title + 2-3 lines); this file is the detailed record
 
 
 
+## 2027-01-02 -- General access login (Overview without actions + Employee master)
+
+- New login role **general** ("General access") for one person: Overview **without** the CM / Admin team / HRBP action items, and an Instructors tab that is the
+  **Employee master** table (one row per person; columns Employee ID ... Total Headcount as requested; search, Active/Training/Exits filter, CSV).
+- **Open to everyone for now:** a third card "General access" on the /access chooser (no sign-in; per-tab flag, hooks/use-view-mode.ts), and
+  GET /reports/employee-master is public. To lock it later, put requireAuth + requireRole back on that route and use the login below.
+- Optional logins come from a Replit Secret **GENERAL_ACCESS_EMAILS** (same initial password ADMIN_INITIAL_PASSWORD, must change on first sign-in).
+  Files: api-server lib/auth.ts, routes/auth.ts; openapi role enum + generated clients (admin | manager | general).
+- Data: GET /reports/employee-master (routes/reports.ts), admin + general only. Salary (CTC, Basic, HRA, AGP, DA, PF, Misc), Qualification, Domain and
+  District are empty columns for now. Contribution = NIAT batch(es) from the Contribution table, else the product (IIT X DSA, IIT KGP, Robotics team,
+  Support team, Intensive, Academy); NIAT not yet on a batch = "Training".
+- Contribution Region (instructor-crm lib/campusRegions.ts contributionRegionForInstitutes): campus state from the City/State/University sheet ->
+  TS/AP Telugu, TN Tamil, KA Kannada, MH Marathi, OD Odia, other states Hindi; not deployed = "Training" (MH/OD/other = assumed, to confirm).
+- CM id / CM email id: CAPABILITY_MANAGER_EMPLOYEE_IDS (data/validCapabilityManagers.ts) -> email from the Darwin full roster. Only Nishut so far;
+  the rest after _tmp_cm_emails.ts (now reads TeachOS's manager employee IDs) is confirmed.
+- Front end: pages/employee-master.tsx, App.tsx (Guard + route), app-shell nav, dashboard.tsx (showActions), hooks/use-auth.tsx.
+- After pull: typecheck, Publish (no DB push needed). GENERAL_ACCESS_EMAILS secret not needed while it is open.
+
 ## 2027-01-02 -- CM actions: older reviews kept
 
 - Refines 2026-12-30: an Employee Status with no recorded time (set before FCC's change log began on 9 Nov 2026) still counts for an exit raised BEFORE 9 Nov -- those were often the CM's review (e.g. Exited / Absconded marks on Sep-Oct exits). It is ignored only for exits raised on or after 9 Nov, where it must pre-date the exit. Cuts the re-review list from 72 to 33.

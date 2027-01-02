@@ -118,3 +118,20 @@ export function campusCityAndState(institutes: string[] | null | undefined): { c
   }
   return { city: cities.join('; '), state: states.join('; ') };
 }
+
+// Contribution Region for the General access's Employee master (2027-01-02, per request: "depending on the state the campus is in -- Telugu states ->
+// Telugu, Tamil Nadu -> Tamil, Karnataka -> Kannada ..."). Read from the same sheet as above. Assumed until confirmed: Maharashtra -> Marathi,
+// Odisha -> Odia, every other state (NCR, UP, MP, Rajasthan) -> Hindi. Not deployed (no campus, or only the Training Institute) -> "Training".
+const STATE_LANGUAGE: Record<string, string> = { TS: 'Telugu', AP: 'Telugu', TN: 'Tamil', KA: 'Kannada', MH: 'Marathi', OD: 'Odia', KL: 'Malayalam' };
+export function contributionRegionForInstitutes(institutes: string[] | null | undefined): string {
+  const deployed = (institutes ?? []).filter((i) => i && !/training institute/i.test(i));
+  if (!deployed.length) return 'Training';
+  const langs: string[] = [];
+  for (const institute of deployed) {
+    const region = regionForInstitute(institute);
+    if (!region) continue;
+    const lang = STATE_LANGUAGE[region.state] ?? 'Hindi';
+    if (!langs.includes(lang)) langs.push(lang);
+  }
+  return langs.join('; ');
+}

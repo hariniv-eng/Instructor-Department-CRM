@@ -12,4 +12,5 @@ export type AppUserRole = typeof AppUserRole[keyof typeof AppUserRole];
 export const AppUserRole = {
   admin: 'admin',
   manager: 'manager',
+  general: 'general',
 } as const;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Archive, Bell, Building2, ChevronRight, Clock, Database, Eye, FileSearch, GitBranch, GraduationCap, LayoutDashboard, Layers, LogIn, LogOut, Menu, UploadCloud, UsersRound, X } from 'lucide-react';
 import { Link, useLocation } from 'wouter';
 import { useAuth, ROLE_LABELS } from '@/hooks/use-auth';
+import { isGeneralAccess } from '@/hooks/use-view-mode';
 import type { AppUser } from '@workspace/api-client-react';
 
 const ALL_NAV_ITEMS = [
@@ -24,6 +25,8 @@ const ALL_NAV_ITEMS = [
 // on the backend).
 function navItemsForRole(role: AppUser['role'] | undefined) {
   if (role === 'admin') return ALL_NAV_ITEMS;
+  // General access (2027-01-02): Overview (no action items) + Instructors (the Employee master table) only.
+  if (role === 'general' || (!role && isGeneralAccess(null))) return ALL_NAV_ITEMS.filter((item) => ['/', '/instructors'].includes(item.href));
   // Manager view also gets Training Stats (Training - LP / Readiness / Deployed - Readiness only) and Contribution, read-only (2026-12-26).
   return ALL_NAV_ITEMS.filter((item) => ['/', '/instructors', '/training-stats', '/contribution'].includes(item.href));
 }
@@ -46,7 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // No session at all means "Manager view" (2026-09: Manager has no login
   // of its own anymore, see App.tsx's Guard) -- there's no name to show and
   // nothing to sign out of, just a way back into /login for Admin.
-  const displayName = user?.full_name ?? 'Manager view';
+  const displayName = user?.full_name ?? (isGeneralAccess(null) ? 'General access' : 'Manager view');
   const roleLabel = user ? ROLE_LABELS[user.role] : 'Read-only, no sign-in';
 
   return (

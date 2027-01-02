@@ -8,6 +8,7 @@ import { AppShell } from '@/components/app-shell';
 import DashboardPage from '@/pages/dashboard';
 import InstructorDetailPage from '@/pages/instructor-detail';
 import InstructorsPage from '@/pages/instructors';
+import EmployeeMasterPage from '@/pages/employee-master';
 import CustomFilterPage from '@/pages/custom-filter';
 import UploadsPage from '@/pages/uploads';
 import TeachosBreakdownPage from '@/pages/teachos-breakdown';
@@ -22,7 +23,7 @@ import LoginPage from '@/pages/login';
 import ChangePasswordPage from '@/pages/change-password';
 import AccessChoicePage from '@/pages/access-choice';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
-import { isManagerViewChosen } from '@/hooks/use-view-mode';
+import { isManagerViewChosen, isGeneralAccessChosen, isGeneralAccess } from '@/hooks/use-view-mode';
 import {
   Route,
   Switch,
@@ -60,7 +61,7 @@ function Guard({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();
   const [location, setLocation] = useLocation();
   const isAdminOnlyPath = ADMIN_ONLY_PATHS.some((path) => location === path || location.startsWith(`${path}/`));
-  const hasManagerView = isManagerViewChosen();
+  const hasManagerView = isManagerViewChosen() || isGeneralAccessChosen();
 
   useEffect(() => {
     if (isLoading || user) return;
@@ -75,8 +76,16 @@ function Guard({ children }: { children: ReactNode }) {
   if (!user && (isAdminOnlyPath || !hasManagerView)) return <FullscreenLoader />;
   // Account made from the ADMIN_EMAILS secret, still on the shared initial password (2026-12-22): set their own first.
   if (user && (user as { must_change_password?: boolean }).must_change_password) return <ChangePasswordPage />;
+  // General access (2027-01-02): only the Overview and the Instructors tab (Employee master). Anything else goes back to the Overview.
+  if (isGeneralAccess(user) && location !== '/' && location !== '/instructors') { setTimeout(() => setLocation('/'), 0); return <FullscreenLoader />; }
 
   return <>{children}</>;
+}
+
+// The General access's Instructors tab is the Employee master table (2027-01-02); everyone else keeps the normal Instructors page.
+function InstructorsOrEmployeeMaster() {
+  const { user } = useAuth();
+  return isGeneralAccess(user) ? <EmployeeMasterPage /> : <InstructorsPage />;
 }
 
 function Router() {
@@ -92,7 +101,7 @@ function Router() {
             <AppShell>
               <Switch>
                 <Route path="/" component={DashboardPage} />
-                <Route path="/instructors" component={InstructorsPage} />
+                <Route path="/instructors" component={InstructorsOrEmployeeMaster} />
                 <Route path="/instructors/custom-filter" component={CustomFilterPage} />
                 <Route path="/instructors/:id" component={InstructorDetailPage} />
                 <Route path="/teachos-breakdown" component={TeachosBreakdownPage} />

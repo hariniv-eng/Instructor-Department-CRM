@@ -59,4 +59,5 @@ export function useAuth(): AuthContextValue {
 export const ROLE_LABELS: Record<AppUser['role'], string> = {
   admin: 'Admin',
   manager: 'Manager',
+  general: 'General access',
 };

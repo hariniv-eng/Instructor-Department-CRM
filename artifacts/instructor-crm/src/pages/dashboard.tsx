@@ -11,6 +11,8 @@ import { InfoTip, OVERVIEW_INFO } from '@/components/info-tip';
 import { SopNote, SopNoteList } from '@/components/sop-note';
 import { ActionTakenCell, MOVEMENT_TYPES, currentMovements, movementLabel, useMovementsByInstructor, type Movement } from '@/components/movement-tracker';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useAuth } from '@/hooks/use-auth';
+import { isGeneralAccess } from '@/hooks/use-view-mode';
 
 function formatKpi(value: number | undefined) {
   return typeof value === 'number' ? value.toLocaleString('en-IN') : '—';
@@ -33,6 +35,9 @@ export default function DashboardPage() {
   const queryClient = useQueryClient();
   const reportQuery = useGetReportsInstructors();
   const report = reportQuery.data;
+  // General access (2027-01-02, per request): the Overview WITHOUT the action items -- no CM / Admin team / HRBP actions bar or lists.
+  const { user } = useAuth();
+  const showActions = !isGeneralAccess(user);
   // Exceptions on the Overview (2026-10-06, per request) -- two read-only
   // views of the same queue the Instructors tab's "Exception" tab shows
   // (access_breakdown.exception; see reports.ts's exceptionRows):
@@ -153,13 +158,13 @@ export default function DashboardPage() {
       action={<button type="button" data-testid="button-refresh-dashboard" onClick={() => queryClient.invalidateQueries({ queryKey: getGetReportsInstructorsQueryKey() })} className="inline-flex items-center gap-2 self-start rounded-lg border border-border bg-card px-3.5 py-2.5 text-[12px] font-bold text-foreground transition-colors hover:bg-secondary lg:self-auto"><RefreshCw size={14} /> Refresh data</button>}
     />
 
-    {report && <section aria-label="Exceptions" data-testid="banner-exceptions" className="mb-4 grid grid-cols-1 gap-3 animate-rise sm:grid-cols-3">
+    {report && showActions && <section aria-label="Exceptions" data-testid="banner-exceptions" className="mb-4 grid grid-cols-1 gap-3 animate-rise sm:grid-cols-3">
       <ExceptionSegment label="CM actions" title="Needs review" meta="Not reviewed yet — Capability Managers" count={reviewPeople.length} icon={<AlertTriangle size={16} />} href="/instructors?category=exception" testId="exception-1" info={OVERVIEW_INFO.needsReview} />
       <ExceptionSegment label="Admin team actions" title="TeachOS access actions" meta={`${removeCount} remove · ${giveCount} give · ${movementCount} movement changes`} count={exception2Total} icon={<Trash2 size={16} />} active={activeException === 'remove'} onClick={() => setException2Open(true)} testId="exception-2" info={OVERVIEW_INFO.teachosActions} />
       <ExceptionSegment label="HRBP actions" title="Approval pending" meta="Exit approval pending — HRBP action" count={pendingPeople.length} icon={<Clock size={16} />} active={activeException === 'pending'} onClick={() => setActiveException(activeException === 'pending' ? null : 'pending')} testId="exception-3" info={OVERVIEW_INFO.approvalPending} />
     </section>}
-    {report && activeException === 'pending' && <ExceptionPendingPanel people={pendingPeople} onClose={() => setActiveException(null)} />}
-    <Dialog open={exception2Open} onOpenChange={setException2Open}>
+    {report && showActions && activeException === 'pending' && <ExceptionPendingPanel people={pendingPeople} onClose={() => setActiveException(null)} />}
+    <Dialog open={showActions && exception2Open} onOpenChange={setException2Open}>
       <DialogContent className="max-w-lg" data-testid="dialog-exception-2">
         <DialogHeader>
           <DialogTitle>Admin team actions — {exception2Total} {exception2Total === 1 ? 'action' : 'actions'} to do</DialogTitle>
@@ -184,7 +189,7 @@ export default function DashboardPage() {
         </div>
       </DialogContent>
     </Dialog>
-    {report && activeException === 'remove' && <ExceptionRemovePanel key={removeInitialView} initialView={removeInitialView} exitPeople={removePeople} noticePeople={noticePeople} givePeople={givePeople} movementsByInstructor={movementsByInstructor} capabilityManagerById={capabilityManagerById} onClose={() => setActiveException(null)} />}
+    {report && showActions && activeException === 'remove' && <ExceptionRemovePanel key={removeInitialView} initialView={removeInitialView} exitPeople={removePeople} noticePeople={noticePeople} givePeople={givePeople} movementsByInstructor={movementsByInstructor} capabilityManagerById={capabilityManagerById} onClose={() => setActiveException(null)} />}
 
     {reportQuery.isLoading && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">{[1, 2, 3, 4].map((item) => <SkeletonBlock key={item} className="h-[126px]" />)}</div>}
     {reportQuery.isError && <QueryError message="Dashboard data is unavailable right now." />}

@@ -10,6 +10,7 @@ import {
   verifyPassword,
   toSafeAppUser,
   isAllowedAdmin,
+  isAllowedGeneral,
 } from "../lib/auth";
 import { requireAuth } from "../middlewares/auth";
 
@@ -35,7 +36,8 @@ router.post("/auth/login", async (req, res) => {
   // Admin-only now (2026-09: the Manager role has no login of its own
   // anymore, see routes/index.ts), and none of those three cases should be
   // distinguishable from a failed login attempt.
-  if (!user || !user.isActive || user.role !== "admin" || !isAllowedAdmin(user.email)) {
+  const allowed = user && user.isActive && ((user.role === "admin" && isAllowedAdmin(user.email)) || (user.role === "general" && isAllowedGeneral(user.email)));
+  if (!user || !allowed) {
     res.status(401).json({ error: "Invalid email or password" });
     return;
   }

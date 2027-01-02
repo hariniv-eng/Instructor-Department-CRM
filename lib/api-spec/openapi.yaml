@@ -634,7 +634,7 @@ components:
         id: { type: number }
         email: { type: string }
         full_name: { type: string }
-        role: { type: string, enum: [admin, manager] }
+        role: { type: string, enum: [admin, manager, general] }
         is_active: { type: boolean }
         last_login_at: { type: string, nullable: true }
     LoginInput:

@@ -33,3 +33,26 @@ export function clearViewMode(): void {
     // Ignore.
   }
 }
+
+// General access (2027-01-02, per request: "for now keep it open to everyone"): picked on the /access chooser, no sign-in. Overview without
+// action items + the Instructors tab as the employee table. Same per-tab flag as Manager view, value 'general'.
+export function isGeneralAccessChosen(): boolean {
+  try {
+    return sessionStorage.getItem(VIEW_MODE_KEY) === 'general';
+  } catch {
+    return false;
+  }
+}
+
+export function chooseGeneralAccess(): void {
+  try {
+    sessionStorage.setItem(VIEW_MODE_KEY, 'general');
+  } catch {
+    // Ignore.
+  }
+}
+
+/** True for General access: the 'general' login role, or no session with General access chosen on the chooser. */
+export function isGeneralAccess(user: { role?: string } | null | undefined): boolean {
+  return user ? user.role === 'general' : isGeneralAccessChosen();
+}

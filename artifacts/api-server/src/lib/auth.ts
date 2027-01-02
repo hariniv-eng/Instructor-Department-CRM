@@ -15,7 +15,7 @@ export const SESSION_COOKIE_NAME = "session_token";
 // convention for enum-like fields — see computedStatus, teachosRole in
 // instructorsTable), so nothing enforces this at the DB layer. This is the
 // one place call sites should reference instead of a bare string.
-export type AppRole = "admin" | "manager";
+export type AppRole = "admin" | "manager" | "general"; // "general" (2027-01-02): the one-person General access -- Overview without actions + Employee master
 
 export const sessionCookieOptions = {
   httpOnly: true,
@@ -66,6 +66,16 @@ export async function destroySession(token: string): Promise<void> {
 export function adminEmailList(): string[] {
   return (process.env.ADMIN_EMAILS ?? "").split(/[,;\n]/).map((e) => e.trim().toLowerCase()).filter(Boolean);
 }
+// General access (2027-01-02, per request: "a new access for one particular person -- Overview without action items, and an Instructors tab with the
+// employee-master columns"). GENERAL_ACCESS_EMAILS (Replit Secret): the email(s) allowed in with the "general" role. Logins are created from it at server start
+// with ADMIN_INITIAL_PASSWORD, like ADMIN_EMAILS. Not set = no General access login at all.
+export function generalEmailList(): string[] {
+  return (process.env.GENERAL_ACCESS_EMAILS ?? "").split(/[,;\n]/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+}
+export function isAllowedGeneral(email: string): boolean {
+  return generalEmailList().includes(email.trim().toLowerCase());
+}
+
 export function isAllowedAdmin(email: string): boolean {
   const list = adminEmailList();
   return list.length === 0 || list.includes(email.trim().toLowerCase());
@@ -75,16 +85,16 @@ export function isAllowedAdmin(email: string): boolean {
 // Secret) and must_change_password = true, so each person sets their own password on first sign-in. Existing accounts are never changed.
 // Runs at server start. Never logs a password.
 export async function ensureAdminAccounts(): Promise<string[]> {
-  const list = adminEmailList();
   const initial = process.env.ADMIN_INITIAL_PASSWORD;
-  if (!list.length || !initial) return [];
+  const wanted: [string, AppRole][] = [...adminEmailList().map((e) => [e, "admin"] as [string, AppRole]), ...generalEmailList().map((e) => [e, "general"] as [string, AppRole])];
+  if (!wanted.length || !initial) return [];
   const created: string[] = [];
-  for (const email of list) {
+  for (const [email, role] of wanted) {
     const existing = await db.select({ id: appUsersTable.id }).from(appUsersTable).where(eq(appUsersTable.email, email)).limit(1);
     if (existing.length) continue;
     const { hash, salt } = await hashPassword(initial);
     const name = email.split("@")[0].split(/[._-]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") || "Admin";
-    await db.insert(appUsersTable).values({ email, passwordHash: hash, passwordSalt: salt, fullName: name, role: "admin", isActive: true, mustChangePassword: true });
+    await db.insert(appUsersTable).values({ email, passwordHash: hash, passwordSalt: salt, fullName: name, role, isActive: true, mustChangePassword: true });
     created.push(email);
   }
   return created;
@@ -101,7 +111,8 @@ export async function getSessionUser(token: string | undefined): Promise<AppUser
     .limit(1);
 
   const user = rows[0]?.user;
-  if (!user || !user.isActive || !isAllowedAdmin(user.email)) return null;
+  if (!user || !user.isActive) return null;
+  if (user.role === "general" ? !isAllowedGeneral(user.email) : !isAllowedAdmin(user.email)) return null;
   return user;
 }
 

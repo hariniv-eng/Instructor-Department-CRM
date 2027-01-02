@@ -98,3 +98,9 @@ export const CAPABILITY_MANAGER_ALIASES: Record<string, string> = {
 export const CAPABILITY_MANAGER_BY_USER_ID: Record<string, string> = {
   ff6c284ace5d4a0b979f5a7f5a83ff45: "Akhilendar Reddy",
 };
+
+// Capability Manager employee IDs (2027-01-02, for the Employee master's CM id / CM email id columns): canonical name -> employee ID. The
+// email is then read from Darwin by this ID. Only IDs confirmed so far; the rest are filled from TeachOS's manager IDs (_tmp_cm_emails.ts).
+export const CAPABILITY_MANAGER_EMPLOYEE_IDS: Record<string, string> = {
+  "Nishut Suman Mahunta": "NW0007823",
+};

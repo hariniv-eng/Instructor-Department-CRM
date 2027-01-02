@@ -29,7 +29,7 @@ export const LoginResponse = zod.object({
   "id": zod.number(),
   "email": zod.string(),
   "full_name": zod.string(),
-  "role": zod.enum(['admin', 'manager']),
+  "role": zod.enum(['admin', 'manager', 'general']),
   "is_active": zod.boolean(),
   "last_login_at": zod.string().nullish()
 }).describe('A dashboard login account (not an instructor record).')
@@ -48,7 +48,7 @@ export const GetCurrentUserResponse = zod.object({
   "id": zod.number(),
   "email": zod.string(),
   "full_name": zod.string(),
-  "role": zod.enum(['admin', 'manager']),
+  "role": zod.enum(['admin', 'manager', 'general']),
   "is_active": zod.boolean(),
   "last_login_at": zod.string().nullish()
 }).describe('A dashboard login account (not an instructor record).')

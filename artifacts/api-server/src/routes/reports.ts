@@ -9,6 +9,7 @@ import { TECH_AREAS, normalizeSubjectArea, classifyDeployment } from "../lib/dep
 import { isPinnedConfirmedInstructor, TEACHOS_ONLY_UNREVIEWED } from "../data/classificationOverrides";
 import { productOf } from "../lib/product";
 import { effectiveMark } from "../lib/employeeStatus";
+import { CAPABILITY_MANAGER_EMPLOYEE_IDS } from "../data/validCapabilityManagers";
 import { buildInstructorJourney } from "../lib/connectors/instructorJourney";
 import { taughtSubjectColumn, courseColumnOf, portalColumnOf, TAUGHT_SUBJECT_COLUMNS } from "../lib/connectors/taughtTraining";
 import { ASSESSMENT_COURSES, fetchTopinAssessments, normUid, topinCellsFor } from "../lib/connectors/topinAssessments";
@@ -2237,6 +2238,45 @@ export async function loadArchivePeople() { // exported for _tmp_archive_vs_over
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
   return people;
 }
+
+// EMPLOYEE MASTER (2027-01-02, per request: the General access's Instructors tab). One row per person in Darwin or TeachOS with the agreed columns.
+// Contribution Region: from each campus's state on the City / State / University sheet (instructor-crm lib/campusRegions.ts).
+// Columns FCC has no data for yet (salary, qualification, domain, district) are sent empty, to be filled later.
+// Open to everyone for now (2027-01-02, per request "for now keep it open to everyone") -- General access has no sign-in.
+router.get("/reports/employee-master", async (_req, res) => {
+  const people = (await db.select().from(instructorsTable)).filter((p) => p.inDarwin || p.inTeachos);
+  const cohorts = new Map((await db.select({ u: instructorContributionTable.instructorUserId, c: instructorContributionTable.niatCohorts }).from(instructorContributionTable)).map((x) => [x.u, x.c ?? []]));
+  const joining = await loadJoiningLookups();
+  const roster = new Map((await db.select().from(darwinboxFullRosterTable)).map((d) => [(d.employeeId ?? "").toUpperCase(), d.rawData as Record<string, unknown>]));
+  const cmEmail = (id: string | undefined) => {
+    const raw = id ? roster.get(id.toUpperCase()) : undefined;
+    if (!raw) return null;
+    for (const k of ["Org Email Id", "Official Email Id", "Email"]) { const v = raw[k]; if (typeof v === "string" && v.trim()) return v.trim(); }
+    return null;
+  };
+  const rows = people.map((p) => {
+    const product = productOf(p);
+    const campuses = (p.institutes ?? []).filter(Boolean);
+    const deployed = product !== "NIAT (Training)" && campuses.some((c) => !/training institute/i.test(c));
+    const niat = product.startsWith("NIAT");
+    const contribution = niat ? ((p.teachosUserId ? cohorts.get(p.teachosUserId) : null)?.join(", ") || (product === "NIAT (Training)" ? "Training" : "NIAT")) : product === "Support" ? "Support team" : product;
+    const cm = p.teachosManager || p.manualCapabilityManager || null;
+    const cmId = cm ? CAPABILITY_MANAGER_EMPLOYEE_IDS[cm] : undefined;
+    const exitDate = p.manualExitDate ?? (isPayrollPerson(p) ? null : p.exitLastWorkingDate ?? null);
+    return {
+      id: p.id, employee_id: p.employeeId, instructor_name: p.fullName, work_location: p.workspace || p.workLocation || null, department: p.department,
+      capability_manager: cm, cm_id: cmId ?? null, cm_email_id: cmEmail(cmId), contribution, campuses, // Contribution Region is worked out in the browser from the campus sheet (lib/campusRegions.ts)
+      reporting_manager: p.directManager, payroll: isPayrollPerson(p) ? "Payroll" : "NxtWave",
+      total_ctc: null, basic: null, hra: null, agp: null, da: null, pf: null, misc: null,
+      role: p.designation, mobile_no: p.mobile, email_id: p.orgEmail, doj: resolveJoining(p, joining).date,
+      qualification: null, domain: null, gender: p.manualGender || p.gender || null, exit_date: exitDate,
+      employee_state: p.currentState, district: null, city: p.currentCity,
+      university_deployment: deployed ? campuses.filter((c) => !/training institute/i.test(c)).join(", ") : null,
+      training: product === "NIAT (Training)" ? "Yes" : null, exits: exitDate ? "Yes" : null, total_headcount: 1, product,
+    };
+  }).sort((a, b) => a.instructor_name.localeCompare(b.instructor_name));
+  res.json({ rows, total: rows.length });
+});
 
 router.get("/reports/instructor-archive", requireAuth, requireRole("admin"), async (_req, res) => {
   const people = await loadArchivePeople();
